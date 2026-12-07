@@ -1,12 +1,18 @@
-# MicroCRM pipeline - phase 1: check and produce.
-# Jobs are linked with `needs`: each one waits only for what it uses, so a
-# single run shows every failure. Stages are only the columns of the display.
+# MicroCRM pipeline, phase 1: check the code and produce the images.
+#
+# Every job only waits for what it really needs, so one run shows every
+# problem at once instead of stopping at the first one. The stages below are
+# just the columns of the pipeline view in GitLab.
 
-# When a pipeline is created:
-#   - branch without merge request: branch pipeline
-#   - branch with an open merge request: merge request pipeline only (no
-#     duplicate; SonarQube needs the merge request context to comment on it)
-#   - main, after a merge: branch pipeline
+
+# ---------------------------------------------------------------------------
+# 1. When a pipeline starts
+# ---------------------------------------------------------------------------
+# - push on a branch without a merge request: a branch pipeline
+# - push on a branch with an open merge request: a merge request pipeline
+#   only, never both (SonarQube needs the merge request to comment on it)
+# - merge into main: a branch pipeline on main
+
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -14,7 +20,13 @@ workflow:
       when: never
     - if: $CI_COMMIT_BRANCH
 
-# A newer push cancels the running pipeline of the same branch (400 min quota)
+
+# ---------------------------------------------------------------------------
+# 2. Settings shared by every job
+# ---------------------------------------------------------------------------
+
+# A new push cancels the pipeline still running on the same branch:
+# only the latest code matters, and it saves our 400 minutes per month.
 default:
   interruptible: true
 
@@ -23,3 +35,71 @@ stages:
   - build    # one image per application, pushed to the GitLab registry
   - scan     # SonarQube quality gate, Trivy image scan
   - release  # version, tag, changelog (main only)
+
+
+# ---------------------------------------------------------------------------
+# 3. Tests
+# ---------------------------------------------------------------------------
+# Both jobs call scripts/run-tests.sh, the same command a developer runs on
+# a laptop. The script gathers the reports in test-results/<app>/.
+
+# Common part of the two test jobs. Reports are kept even when tests fail:
+# that is exactly when we need to see which ones.
+.test:
+  stage: test
+  artifacts:
+    when: always
+    paths:
+      - test-results/   # kept for SonarQube and for download
+  # Picks up the "Line coverage: X%" line printed by the script
+  coverage: '/Line coverage: \d+\.\d+%/'
+
+# Front: Angular tests run by Karma in a browser without a window
+test-front:
+  extends: .test
+  image: node:24
+  variables:
+    # Keep npm downloads in a folder GitLab can cache, and use it first
+    npm_config_cache: $CI_PROJECT_DIR/.npm
+    npm_config_prefer_offline: "true"
+    CHROME_BIN: /usr/bin/chromium
+  # Same cache as long as the dependencies (package-lock.json) do not change
+  cache:
+    key:
+      files:
+        - front/package-lock.json
+    paths:
+      - .npm/
+  # The Node image has no browser: install Chromium for Karma
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends chromium
+  script:
+    - scripts/run-tests.sh front
+  artifacts:
+    reports:
+      junit: test-results/front/junit.xml
+
+# Back: Spring Boot tests run by Gradle, with JaCoCo coverage
+test-back:
+  extends: .test
+  image: eclipse-temurin:17-jdk
+  variables:
+    # Keep Gradle downloads in a folder GitLab can cache
+    GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle
+    # One build per job: no need for a Gradle process left in the background
+    GRADLE_OPTS: -Dorg.gradle.daemon=false
+  # Same cache as long as the dependencies and the Gradle version do not change
+  cache:
+    key:
+      files:
+        - back/build.gradle
+        - back/gradle/wrapper/gradle-wrapper.properties
+    paths:
+      - .gradle/wrapper/
+      - .gradle/caches/
+  script:
+    - scripts/run-tests.sh back
+  artifacts:
+    reports:
+      # Only the TEST-*.xml files: the JaCoCo XML next to them is not a test list
+      junit: test-results/back/TEST-*.xml
