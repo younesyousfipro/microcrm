@@ -10,6 +10,7 @@ module.exports = function (config) {
       require("karma-chrome-launcher"),
       require("karma-jasmine-html-reporter"),
       require("karma-coverage"),
+      require("karma-junit-reporter"),
       require("@angular-devkit/build-angular/plugins/karma"),
     ],
     client: {
@@ -27,9 +28,16 @@ module.exports = function (config) {
     coverageReporter: {
       dir: require("path").join(__dirname, "./coverage/microcrm"),
       subdir: ".",
-      reporters: [{ type: "html" }, { type: "text-summary" }],
+      // lcovonly: coverage file read by scripts/run-tests.sh and SonarQube
+      reporters: [{ type: "html" }, { type: "text-summary" }, { type: "lcovonly" }],
     },
-    reporters: ["progress", "kjhtml"],
+    // Test results for GitLab (Tests tab), collected by scripts/run-tests.sh
+    junitReporter: {
+      outputDir: require("path").join(__dirname, "./reports"),
+      outputFile: "junit.xml",
+      useBrowserName: false,
+    },
+    reporters: ["progress", "kjhtml", "junit"],
     browsers: ["ChromeHeadlessNoSandbox", "ChromeHeadless", "Chrome"],
     customLaunchers: {
       ChromeHeadlessNoSandbox: {
