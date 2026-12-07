@@ -9,7 +9,8 @@
 #
 # What you get, in test-results/<app>/ (read by GitLab CI and SonarQube):
 #   - one XML file per test suite: the list of passed / failed tests
-#   - one coverage file: which lines of code the tests went through
+#   - the coverage file: which lines of code the tests went through
+#     (front: lcov.info; back: jacocoTestReport.csv, plus .xml for SonarQube)
 # And on screen, a line "Line coverage: X%" that GitLab picks up.
 #
 # How it ends:
@@ -101,6 +102,8 @@ case "$app" in
     # JaCoCo, which build.gradle runs automatically after the tests.
     junit_src="build/test-results/test"
     coverage_file="build/reports/jacoco/test/jacocoTestReport.csv"
+    # Same coverage in XML: the format SonarQube reads for Java
+    sonar_coverage_file="build/reports/jacoco/test/jacocoTestReport.xml"
 
     ./gradlew clean test || status=$?
     ;;
@@ -122,6 +125,9 @@ cp "$junit_src"/*.xml "$results_dir"/ 2>/dev/null \
 # writing it); missing after a successful run means something is misconfigured.
 if [[ -f "$coverage_file" ]]; then
   cp "$coverage_file" "$results_dir"/
+  if [[ "$app" == "back" ]]; then
+    cp "$sonar_coverage_file" "$results_dir"/
+  fi
   echo "Line coverage: $(line_coverage "$coverage_file")%"
 elif [[ "$status" -eq 0 ]]; then
   die "tests passed but no coverage report found at $app/$coverage_file"
