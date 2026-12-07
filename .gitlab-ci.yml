@@ -100,6 +100,10 @@ test-back:
   script:
     - scripts/run-tests.sh back
   artifacts:
+    # This list replaces the one of .test, so test-results/ is repeated
+    paths:
+      - test-results/
+      - back/build/classes/java/main/   # compiled code, read by SonarQube
     reports:
       # Only the TEST-*.xml files: the JaCoCo XML next to them is not a test list
       junit: test-results/back/TEST-*.xml

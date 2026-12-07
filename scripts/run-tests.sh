@@ -124,10 +124,11 @@ cp "$junit_src"/*.xml "$results_dir"/ 2>/dev/null \
 # Coverage: missing after a failed run is normal (the tool may stop before
 # writing it); missing after a successful run means something is misconfigured.
 if [[ -f "$coverage_file" ]]; then
-  cp "$coverage_file" "$results_dir"/
-  if [[ "$app" == "back" ]]; then
-    cp "$sonar_coverage_file" "$results_dir"/
-  fi
+  case "$app" in
+    # Start file paths with front/, so SonarQube finds the files
+    front) sed 's|^SF:|SF:front/|' "$coverage_file" > "$results_dir/lcov.info" ;;
+    back)  cp "$coverage_file" "$sonar_coverage_file" "$results_dir"/ ;;
+  esac
   echo "Line coverage: $(line_coverage "$coverage_file")%"
 elif [[ "$status" -eq 0 ]]; then
   die "tests passed but no coverage report found at $app/$coverage_file"
