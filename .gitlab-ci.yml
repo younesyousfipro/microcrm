@@ -107,3 +107,53 @@ test-back:
     reports:
       # Only the TEST-*.xml files: the JaCoCo XML next to them is not a test list
       junit: test-results/back/TEST-*.xml
+
+
+# ---------------------------------------------------------------------------
+# 4. Code analysis: SonarQube
+# ---------------------------------------------------------------------------
+# Sends the code and the coverage reports of the test jobs to SonarQube Cloud,
+# then waits for the quality gate: if it fails, this job fails and the merge
+# request cannot be merged. Settings: sonar-project.properties.
+
+# Official SonarSource component: the job proves to SonarQube Cloud which
+# project it comes from, and gets a token that lasts 30 minutes. No SonarQube
+# token is stored in GitLab. Exact version, not @1: a new release of this code
+# only runs in our pipeline once we have chosen it.
+include:
+  - component: $CI_SERVER_FQDN/sonarsource/sonarqube-auth-component/sonarqube-auth@1.2.0
+
+sonar:
+  stage: scan
+  extends: .sonarqube-auth   # identity of the job + token exchange
+  image:
+    name: sonarsource/sonar-scanner-cli:12
+    entrypoint: [""]   # let GitLab run our script instead of the image's command
+  # Free plan: SonarQube Cloud only analyses main and merge requests into main
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  # Starts as soon as both test jobs succeed, with their reports
+  needs:
+    - test-front
+    - test-back
+  variables:
+    # Full Git history: SonarQube uses it to tell new code from old code
+    GIT_DEPTH: "0"
+    # Where the scanner keeps the analysers it downloads
+    SONAR_USER_HOME: $CI_PROJECT_DIR/.sonar
+  cache:
+    # The analysers, so they are not downloaded again on every run
+    - key: sonar
+      paths:
+        - .sonar/cache/
+    # The Spring libraries downloaded by test-back (same key), read only
+    - key:
+        files:
+          - back/build.gradle
+          - back/gradle/wrapper/gradle-wrapper.properties
+      paths:
+        - .gradle/caches/
+      policy: pull
+  script:
+    - sonar-scanner
