@@ -143,11 +143,9 @@ sonar:
     # Where the scanner keeps the analysers it downloads
     SONAR_USER_HOME: $CI_PROJECT_DIR/.sonar
   cache:
-    # The analysers, so they are not downloaded again on every run
-    - key: sonar
-      paths:
-        - .sonar/cache/
-    # The Spring libraries downloaded by test-back (same key), read only
+    # The Spring libraries downloaded by test-back, read only. Must stay first:
+    # GitLab adds the position in the list to the key, and it is first in
+    # test-back too.
     - key:
         files:
           - back/build.gradle
@@ -155,5 +153,9 @@ sonar:
       paths:
         - .gradle/caches/
       policy: pull
+    # The analysers, so they are not downloaded again on every run
+    - key: sonar
+      paths:
+        - .sonar/cache/
   script:
     - sonar-scanner
