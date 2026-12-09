@@ -110,48 +110,50 @@ cd back
 
 ### Images Docker
 
-#### Client
+Chaque application a son `Dockerfile` : `front/Dockerfile` (Angular, servi par Caddy) et
+`back/Dockerfile` (API Spring Boot). Les deux images tournent sans les droits root.
 
-##### Construire l'image
+#### Lancer toute l'application
 
-```shell
-docker build --target front -t orion-microcrm-front:latest .
-```
-
-##### Exécuter l'image
+Prérequis : Docker (Docker Desktop sur Mac ou Windows). Depuis la racine du dépôt :
 
 ```shell
-docker run -it --rm -p 80:80 -p 443:443 orion-microcrm-front:latest
+docker compose up --build
 ```
 
-L'application sera disponible sur https://localhost.
+- l'application est disponible sur http://localhost:8081 ;
+- l'API est disponible sur http://localhost:8080.
 
-#### Serveur
+Pour tout arrêter : `docker compose down`.
 
-##### Construire l'image
+Pour une seule image, par exemple l'API :
 
 ```shell
-docker build --target back -t orion-microcrm-back:latest .
+docker build -t microcrm-back back/
+docker run --rm -p 8080:8080 microcrm-back
 ```
 
-##### Exécuter l'image
+(Le front de la même façon, depuis `front/`, avec `-p 8081:8080`.)
 
-```shell
-docker run -it --rm -p 8080:8080 orion-microcrm-back:latest
-```
+**Limite** : le front appelle l'API à l'adresse écrite dans `front/src/app/config.ts`
+(`http://localhost:8080`). Cela fonctionne sur un poste de travail, pas ailleurs.
 
-L'API sera disponible sur http://localhost:8080.
+#### Du poste de travail à Kubernetes
 
-#### Tout en un
+`docker compose` est l'outil du poste de travail : il pilote une seule machine. Dans le
+pipeline, les images sont construites par les jobs `build-front` et `build-back`, puis
+poussées au registre GitLab. Dans les environnements, c'est Kubernetes qui les lance, décrit
+par des charts Helm (à venir).
 
-```shell
-docker build --target standalone -t orion-microcrm-standalone:latest .
-```
+Les mêmes `Dockerfile` servent partout : ce qui tourne sur votre poste est construit
+exactement comme ce que la CI contrôle.
 
-##### Exécuter l'image
+Chaque rôle de compose a son équivalent dans Kubernetes :
 
-```shell
-docker run -it --rm -p 8080:8080 -p 80:80 -p 443:443 orion-microcrm-standalone:latest
-```
-
-L'application sera disponible sur https://localhost et l'API sur http://localhost:8080.
+| Rôle | Sur le poste (compose) | Dans un environnement (Kubernetes) |
+|---|---|---|
+| construire les images | `build:` | le pipeline (`build-front`, `build-back`) |
+| se trouver par son nom | le réseau créé par compose | un *Service* et le DNS du cluster |
+| ouvrir vers l'extérieur | `ports:` | la gateway |
+| attendre qu'un service soit prêt | `depends_on` et `HEALTHCHECK` | les *probes* (readiness, liveness) |
+| limiter qui parle à qui | rien par défaut | une *NetworkPolicy* |
