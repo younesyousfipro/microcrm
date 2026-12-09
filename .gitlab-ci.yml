@@ -299,3 +299,26 @@ scan-deps-front:
   script:
     - trivy fs --scanners vuln --format template --template "@/contrib/gitlab-codequality.tpl" --output trivy-codequality.json front/
     - trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 front/
+
+
+# ---------------------------------------------------------------------------
+# 8. Secrets: Gitleaks
+# ---------------------------------------------------------------------------
+# Gitleaks looks for passwords, tokens and keys in every commit of the
+# branch, not only in today's files: a secret removed by a later commit can
+# still be read in the history, and this project is public. Any finding fails
+# the job: revoke the secret first, then remove it. An accepted false
+# positive goes in .gitleaksignore, with a reason.
+#
+# We use it instead of the GitLab secret detection component (which runs
+# Gitleaks too) because on the Free plan the component never blocks a merge.
+detect-secrets:
+  stage: test
+  image:
+    name: ghcr.io/gitleaks/gitleaks:v8.30.1
+    entrypoint: [""]   # let GitLab run our script instead of the image's command
+  variables:
+    GIT_DEPTH: "0"   # full Git history, not only the last commits
+  script:
+    # --redact: the log shows where a secret is, never its value
+    - gitleaks git --redact --verbose .
