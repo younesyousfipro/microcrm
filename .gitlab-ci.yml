@@ -46,7 +46,7 @@ stages:
 
 # Dockerfiles: the configuration scan of Trivy, the tool the Ops team already
 # uses for images. Trivy is given the whole repository and finds every
-# Dockerfile in it by itself (today ./Dockerfile, later front/ and back/), so
+# Dockerfile in it by itself (front/Dockerfile and back/Dockerfile), so
 # adding a Dockerfile needs no change here. All other files are ignored.
 lint-dockerfile:
   stage: test
@@ -220,9 +220,9 @@ sonar:
     # --password-stdin keeps the password out of the command line.
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
-    # --target: only the stages this application needs in the Dockerfile
-    # (the all-in-one "standalone" image is never built)
-    - docker build --target "$APP" -t "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA" .
+    # Each application is built from its own folder, with its own
+    # Dockerfile: the same command as on a laptop (see the README)
+    - docker build -t "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA" "$APP"
     - docker push "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA"
 
 build-front:
@@ -239,9 +239,9 @@ build-back:
 # ---------------------------------------------------------------------------
 # 7. Security scans: Trivy
 # ---------------------------------------------------------------------------
-# Trivy lists what is installed (Alpine packages, Java libraries, npm
-# packages) and compares it to a database of known vulnerabilities (CVE),
-# downloaded fresh on every run: an image that does not change can still
+# Trivy lists what is installed (system packages, Java libraries, the Go
+# libraries inside Caddy, npm packages) and compares it to a database of
+# known vulnerabilities (CVE), downloaded fresh on every run: an image that does not change can still
 # get new CVEs, and we want to know.
 #
 # Rule:
