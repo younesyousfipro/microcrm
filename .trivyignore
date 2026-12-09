@@ -1,0 +1,105 @@
+# Vulnerabilities accepted for a limited time. Every Trivy job of the
+# pipeline reads this file.
+#
+# Rule (docs/decisions.md, "Regle de blocage Trivy"): a HIGH or CRITICAL
+# vulnerability that has a published fix blocks the pipeline. The ones below
+# do have a fix, but only in a version we cannot take here: it needs a
+# framework upgrade (Spring Boot 4, Angular 19 or later) or a new Caddy
+# release.
+#
+# Each ID ends with an expiry date. After that date, Trivy blocks it again:
+# the debt cannot be forgotten. The dependency upgrade, in its own merge
+# request, must empty sections 1 and 2 before then. Moving the date needs a
+# written decision in docs/decisions.md.
+
+# ---------------------------------------------------------------------------
+# 1. Back: libraries inside app.jar (Spring Boot 3.2.5)
+# ---------------------------------------------------------------------------
+# Fixed only in newer Spring versions. No Spring Boot 3 version is maintained
+# any more (end of free support: 2026-06-30), and some fixes only exist in
+# Spring Framework 7: the target of the upgrade is Spring Boot 4.
+
+# Tomcat 10.1.20, the web server embedded in Spring Boot (8 CRITICAL)
+CVE-2025-24813 exp:2026-12-18
+CVE-2026-41293 exp:2026-12-18
+CVE-2026-43512 exp:2026-12-18
+CVE-2026-43515 exp:2026-12-18
+CVE-2026-55276 exp:2026-12-18
+CVE-2026-65182 exp:2026-12-18
+CVE-2026-65905 exp:2026-12-18
+CVE-2026-68525 exp:2026-12-18
+CVE-2024-34750 exp:2026-12-18
+CVE-2024-38286 exp:2026-12-18
+CVE-2024-50379 exp:2026-12-18
+CVE-2024-56337 exp:2026-12-18
+CVE-2025-48988 exp:2026-12-18
+CVE-2025-48989 exp:2026-12-18
+CVE-2025-52520 exp:2026-12-18
+CVE-2025-53506 exp:2026-12-18
+CVE-2025-55752 exp:2026-12-18
+CVE-2026-24734 exp:2026-12-18
+CVE-2026-24880 exp:2026-12-18
+CVE-2026-34483 exp:2026-12-18
+CVE-2026-34487 exp:2026-12-18
+CVE-2026-41284 exp:2026-12-18
+CVE-2026-42498 exp:2026-12-18
+CVE-2026-43513 exp:2026-12-18
+CVE-2026-53404 exp:2026-12-18
+CVE-2026-55957 exp:2026-12-18
+
+# Spring Framework 6.1.6 and Spring Boot 3.2.5 (CVE-2026-47884 is CRITICAL and
+# only fixed in Spring Framework 7)
+CVE-2025-22235 exp:2026-12-18
+CVE-2025-41249 exp:2026-12-18
+CVE-2026-41850 exp:2026-12-18
+CVE-2026-47884 exp:2026-12-18
+CVE-2024-38816 exp:2026-12-18
+CVE-2024-38819 exp:2026-12-18
+CVE-2026-41842 exp:2026-12-18
+CVE-2026-41845 exp:2026-12-18
+
+# Jackson 2.15.4, the JSON library (CVE-2026-54512 and CVE-2026-54513 allow
+# remote code execution)
+CVE-2026-68494 exp:2026-12-18
+CVE-2026-89425 exp:2026-12-18
+CVE-2026-54512 exp:2026-12-18
+CVE-2026-54513 exp:2026-12-18
+CVE-2026-68497 exp:2026-12-18
+CVE-2026-91776 exp:2026-12-18
+CVE-2026-91777 exp:2026-12-18
+
+# json-smart 2.5.1
+CVE-2024-57699 exp:2026-12-18
+
+# ---------------------------------------------------------------------------
+# 2. Front: Angular 17.3.8 (package-lock.json)
+# ---------------------------------------------------------------------------
+# Angular 17 is no longer maintained: the fixes start with Angular 19, 20 or
+# 21. Some IDs touch several packages (@angular/compiler and @angular/core):
+# they are written once.
+
+# @angular/common, compiler, core, router
+CVE-2025-66035 exp:2026-12-18
+CVE-2026-50170 exp:2026-12-18
+CVE-2026-50171 exp:2026-12-18
+CVE-2026-54266 exp:2026-12-18
+CVE-2026-54268 exp:2026-12-18
+CVE-2026-68945 exp:2026-12-18
+CVE-2025-66412 exp:2026-12-18
+CVE-2026-22610 exp:2026-12-18
+CVE-2026-32635 exp:2026-12-18
+CVE-2026-69151 exp:2026-12-18
+CVE-2026-27970 exp:2026-12-18
+CVE-2026-54267 exp:2026-12-18
+CVE-2026-101896 exp:2026-12-18
+CVE-2026-111752 exp:2026-12-18
+
+# ---------------------------------------------------------------------------
+# 3. Front image: a Go library inside the Caddy program
+# ---------------------------------------------------------------------------
+# Caddy 2.11.9 (latest release) is built with golang.org/x/net v0.60.0. The
+# fix (v0.62.0) is already in the Caddy source code but not released yet:
+# the caddy:2-alpine tag will pick up the next release by itself.
+
+# golang.org/x/net: denial of service
+CVE-2026-78661 exp:2026-12-18
