@@ -38,7 +38,37 @@ stages:
 
 
 # ---------------------------------------------------------------------------
-# 3. Tests
+# 3. Lint
+# ---------------------------------------------------------------------------
+# A linter reads files without running them and compares them to known rules.
+# Any warning fails the job. An accepted exception is written in the checked
+# file itself, next to the line, so it shows up in code review.
+
+# Dockerfiles: the configuration scan of Trivy, the tool the Ops team already
+# uses for images. Trivy is given the whole repository and finds every
+# Dockerfile in it by itself (today ./Dockerfile, later front/ and back/), so
+# adding a Dockerfile needs no change here. All other files are ignored.
+lint-dockerfile:
+  stage: test
+  image:
+    name: aquasec/trivy:0.77.0
+    entrypoint: [""]   # let GitLab run our script instead of the image's command
+  script:
+    # --skip-check-update: use the rules shipped with this Trivy version
+    # instead of downloading the latest ones, so new rules only arrive when
+    # we choose to upgrade Trivy
+    - trivy config --misconfig-scanners dockerfile --skip-check-update --exit-code 1 .
+
+# Bash scripts: ShellCheck. gradlew is left out: Gradle generates it.
+lint-scripts:
+  stage: test
+  image: koalaman/shellcheck-alpine:v0.12.0
+  script:
+    - shellcheck scripts/*.sh
+
+
+# ---------------------------------------------------------------------------
+# 4. Tests
 # ---------------------------------------------------------------------------
 # Both jobs call scripts/run-tests.sh, the same command a developer runs on
 # a laptop. The script gathers the reports in test-results/<app>/.
@@ -110,7 +140,7 @@ test-back:
 
 
 # ---------------------------------------------------------------------------
-# 4. Code analysis: SonarQube
+# 5. Code analysis: SonarQube
 # ---------------------------------------------------------------------------
 # Sends the code and the coverage reports of the test jobs to SonarQube Cloud,
 # then waits for the quality gate: if it fails, this job fails and the merge
