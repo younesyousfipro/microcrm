@@ -253,6 +253,10 @@ build-back:
 # Each job runs Trivy twice: first the full report for the merge request
 # (never fails), then the verdict. The second run reuses what the first one
 # downloaded, so it only takes a few seconds.
+#
+# The report reads an empty exception file (--ignorefile /dev/null): the
+# accepted vulnerabilities of .trivyignore stay visible in the merge request,
+# they just do not block. Only the verdict reads .trivyignore.
 
 # Common part of the three scan jobs
 .trivy:
@@ -274,7 +278,7 @@ build-back:
     TRIVY_USERNAME: $CI_REGISTRY_USER
     TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
   script:
-    - trivy image --scanners vuln --format template --template "@/contrib/gitlab-codequality.tpl" --output trivy-codequality.json "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA"
+    - trivy image --scanners vuln --ignorefile /dev/null --format template --template "@/contrib/gitlab-codequality.tpl" --output trivy-codequality.json "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA"
     - trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-on-eol 1 --exit-code 1 "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA"
 
 scan-image-front:
@@ -297,7 +301,7 @@ scan-deps-front:
   extends: .trivy
   stage: test
   script:
-    - trivy fs --scanners vuln --format template --template "@/contrib/gitlab-codequality.tpl" --output trivy-codequality.json front/
+    - trivy fs --scanners vuln --ignorefile /dev/null --format template --template "@/contrib/gitlab-codequality.tpl" --output trivy-codequality.json front/
     - trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 front/
 
 
