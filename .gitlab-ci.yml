@@ -31,7 +31,7 @@ default:
   interruptible: true
 
 stages:
-  - test     # lint, unit tests, secret detection
+  - test     # lint, unit tests, front dependency scan, secret detection
   - build    # one image per application, pushed to the GitLab registry
   - scan     # SonarQube quality gate, Trivy image scan
   - release  # version, tag, changelog (main only)
@@ -234,3 +234,68 @@ build-back:
   extends: .build
   variables:
     APP: back
+
+
+# ---------------------------------------------------------------------------
+# 7. Security scans: Trivy
+# ---------------------------------------------------------------------------
+# Trivy lists what is installed (Alpine packages, Java libraries, npm
+# packages) and compares it to a database of known vulnerabilities (CVE),
+# downloaded fresh on every run: an image that does not change can still
+# get new CVEs, and we want to know.
+#
+# Rule:
+# - the job fails on a HIGH or CRITICAL vulnerability that has a fix,
+#   or on an image whose operating system is no longer maintained;
+# - every other finding is shown in the merge request (Code Quality report).
+# An accepted exception goes in .trivyignore, with a reason and an end date.
+#
+# Each job runs Trivy twice: first the full report for the merge request
+# (never fails), then the verdict. The second run reuses what the first one
+# downloaded, so it only takes a few seconds.
+
+# Common part of the three scan jobs
+.trivy:
+  image:
+    name: aquasec/trivy:0.77.0
+    entrypoint: [""]   # let GitLab run our script instead of the image's command
+  artifacts:
+    when: always   # the report matters most when the verdict fails
+    reports:
+      codequality: trivy-codequality.json
+
+# Common part of the two image scans: the exact image pushed by the build job,
+# read straight from the registry (no Docker engine needed)
+.scan-image:
+  extends: .trivy
+  stage: scan
+  variables:
+    # Registry login given by GitLab for this job only, read by Trivy
+    TRIVY_USERNAME: $CI_REGISTRY_USER
+    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
+  script:
+    - trivy image --scanners vuln --format template --template "@/contrib/gitlab-codequality.tpl" --output trivy-codequality.json "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA"
+    - trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-on-eol 1 --exit-code 1 "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA"
+
+scan-image-front:
+  extends: .scan-image
+  needs: [build-front]   # starts as soon as its own image is in the registry
+  variables:
+    APP: front
+
+scan-image-back:
+  extends: .scan-image
+  needs: [build-back]
+  variables:
+    APP: back
+
+# Front dependencies: the front image only holds the compiled JavaScript, not
+# package-lock.json, so the image scan cannot see the npm packages. Trivy
+# reads package-lock.json instead. Development packages (Karma, build tools)
+# are left out by default: they never reach production.
+scan-deps-front:
+  extends: .trivy
+  stage: test
+  script:
+    - trivy fs --scanners vuln --format template --template "@/contrib/gitlab-codequality.tpl" --output trivy-codequality.json front/
+    - trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 front/
