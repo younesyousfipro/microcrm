@@ -49,6 +49,8 @@ gradle-app.setting
 .project
 # JDT-specific (Eclipse Java Development Tools)
 .classpath
+# IDE build output (Eclipse, VS Code Java extension)
+/bin/
 
 ### Gradle Patch ###
 # Java heap dump
