@@ -27,10 +27,11 @@ l'application et tout ce qui les contrôle et les livre.
 
 | Chemin | Contenu |
 |---|---|
-| `back/` | API REST en Java Spring Boot 3, son `Dockerfile` |
-| `front/` | interface en Angular 17, servie par Caddy, son `Dockerfile` |
+| `back/` | API REST en Java Spring Boot 4, son `Dockerfile` |
+| `front/` | interface en Angular 22, servie par Caddy, son `Dockerfile` |
 | `compose.yaml` | lance le front et le back ensemble sur un poste |
 | `scripts/run-tests.sh` | lance les tests du front ou du back, avec la couverture |
+| `scripts/smoke-test.sh` | vérifie qu'une application lancée répond : page du front, lecture et écriture par l'API |
 | `.gitlab-ci.yml` | le pipeline CI/CD |
 | `sonar-project.properties` | réglages de l'analyse SonarQube |
 | `.releaserc.json` | réglages de semantic-release (calcul des versions) |
@@ -49,6 +50,8 @@ docker compose up --build
 
 - l'application est disponible sur http://localhost:8081 ;
 - l'API est disponible sur http://localhost:8080.
+
+Pour vérifier qu'elle répond : `scripts/smoke-test.sh` (section 7).
 
 Pour tout arrêter : `docker compose down`.
 
@@ -319,6 +322,27 @@ production par un job manuel). Cette section sera complétée à ce moment-là.
 3. Rassemble les rapports dans `test-results/<app>/`, **même si des tests ont échoué** :
    c'est là qu'on a besoin de savoir lesquels.
 4. Calcule et affiche la couverture des lignes, puis rend le code de sortie des tests.
+
+Le script est vérifié par ShellCheck à chaque pipeline (job `lint-scripts`).
+
+### `scripts/smoke-test.sh`
+
+| | |
+|---|---|
+| **But** | vérifier qu'une application **lancée** répond, comme le ferait une personne en cliquant : les tests unitaires vérifient le code morceau par morceau, celui-ci vérifie l'ensemble une fois démarré. Lancé avant et après une montée de version, puis après chaque déploiement |
+| **Usage** | `scripts/smoke-test.sh`, une fois l'application démarrée (`docker compose up --build`) |
+| **Paramètres** | variables d'environnement, toutes facultatives : `API_URL` (défaut `http://localhost:8080`), `FRONT_URL` (défaut `http://localhost:8081`), `WAIT_SECONDS` (attente du démarrage, défaut 90) |
+| **Prérequis** | `curl` |
+| **Sortie** | une ligne `ok` par vérification, puis `Smoke test passed.` ; sinon `FAIL:` et la vérification en cause |
+| **Codes de sortie** | `0` tout répond ; `1` une vérification a échoué ; `2` le script n'a pas pu tourner (outil absent, application qui ne démarre pas) |
+
+**Fonctionnement**
+1. Attend que l'API et le front répondent (Spring Boot met quelques secondes à démarrer).
+2. Front : la page d'accueil arrive, avec l'élément `<app-root>` d'Angular.
+3. API, lecture : la liste des organisations contient celle chargée au démarrage, la
+   recherche par email trouve John Doe.
+4. API, écriture : crée une organisation, la relit, la supprime et vérifie qu'elle a
+   disparu. **Le script ne laisse aucune trace.**
 
 Le script est vérifié par ShellCheck à chaque pipeline (job `lint-scripts`).
 
