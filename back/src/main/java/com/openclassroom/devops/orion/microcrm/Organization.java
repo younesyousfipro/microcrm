@@ -13,8 +13,6 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.ManyToMany;
-import jakarta.persistence.Temporal;
-import jakarta.persistence.TemporalType;
 
 @Entity
 public class Organization {
@@ -64,11 +62,9 @@ public class Organization {
     this.name = name;
   }
 
-  @Temporal(TemporalType.TIMESTAMP)
   @CreationTimestamp
   private Date createdAt;
 
-  @Temporal(TemporalType.TIMESTAMP)
   @UpdateTimestamp
   private Date updatedAt;
 

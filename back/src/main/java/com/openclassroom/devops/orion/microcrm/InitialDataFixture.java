@@ -1,34 +1,29 @@
 package com.openclassroom.devops.orion.microcrm;
 
-import java.util.Arrays;
-
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
-import ro.polak.springboot.datafixtures.DataFixture;
-import ro.polak.springboot.datafixtures.DataFixtureSet;
-
+// Loads one sample organization with one person at startup, when the
+// database is empty. Plain Spring Boot: replaces the unmaintained
+// spring-boot-data-fixtures library.
 @Component
-public class InitialDataFixture implements DataFixture {
+public class InitialDataFixture implements ApplicationRunner {
 
-    @Autowired
-    private final PersonRepository personRepository = null;
+    private final PersonRepository personRepository;
 
-    @Autowired
-    private final OrganizationRepository organizationRepository = null;
+    private final OrganizationRepository organizationRepository;
 
-    @Override
-    public boolean canBeLoaded() {
-        return personRepository.count() == 0;
+    public InitialDataFixture(PersonRepository personRepository, OrganizationRepository organizationRepository) {
+        this.personRepository = personRepository;
+        this.organizationRepository = organizationRepository;
     }
 
     @Override
-    public DataFixtureSet getSet() {
-        return DataFixtureSet.DICTIONARY;
-    }
-
-    @Override
-    public void load() {
+    public void run(ApplicationArguments args) {
+        if (personRepository.count() > 0) {
+            return;
+        }
 
         Person jdoe = new Person("John", "Doe", "jdoe@example.net");
 
@@ -36,7 +31,7 @@ public class InitialDataFixture implements DataFixture {
         orionInc.setName("Orion Incorporated");
         orionInc.addPerson(jdoe);
 
-        organizationRepository.saveAll(Arrays.asList(orionInc));
+        organizationRepository.save(orionInc);
     }
 
 }
