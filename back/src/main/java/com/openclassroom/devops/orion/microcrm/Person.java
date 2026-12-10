@@ -11,8 +11,6 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.ManyToMany;
-import jakarta.persistence.Temporal;
-import jakarta.persistence.TemporalType;
 import jakarta.persistence.PreRemove;
 
 @Entity
@@ -87,11 +85,9 @@ public class Person {
   @ManyToMany(mappedBy = "persons")
   private List<Organization> organizations;
 
-  @Temporal(TemporalType.TIMESTAMP)
   @CreationTimestamp
   private Date createdAt;
 
-  @Temporal(TemporalType.TIMESTAMP)
   @UpdateTimestamp
   private Date updatedAt;
 
