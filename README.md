@@ -2,118 +2,44 @@
    <img src="./front/src/favicon.png" width="192px" />
 </p>
 
-# MicroCRM (P5 - Expert DevOps - Gérez le cycle de vie de développement logiciel)
+# MicroCRM
 
-MicroCRM est une application de démonstration basique ayant pour être objectif de servir de socle pour le module "P5 - Expert DevOps".
-
-L'application MicroCRM est une implémentation simplifiée d'un ["CRM" (Customer Relationship Management)](https://fr.wikipedia.org/wiki/Gestion_de_la_relation_client). Les fonctionnalités sont limitées à la création, édition et la visualisations des individus liés à des organisations.
+MicroCRM est une implémentation simplifiée d'un
+["CRM" (Customer Relationship Management)](https://fr.wikipedia.org/wiki/Gestion_de_la_relation_client) :
+création, édition et consultation des individus liés à des organisations. Application de
+démonstration fournie par OpenClassrooms, elle sert de support à la chaîne CI/CD d'Orion.
 
 ![Page d'accueil](./misc/screenshots/screenshot_1.png)
 ![Édition de la fiche d'un individu](./misc/screenshots/screenshot_2.png)
 
-## Code source
+| Je veux… | Section |
+|---|---|
+| lancer l'application sur mon poste | [2. Lancer en local](#2-lancer-lapplication-en-local) |
+| lancer les tests | [3. Tests](#3-tests) |
+| comprendre ce que fait le pipeline | [5. Pipeline CI/CD](#5-pipeline-cicd) |
+| récupérer une version, revenir en arrière | [6. Versions et déploiement](#6-versions-et-déploiement) |
+| proposer une modification | [8. Contribuer](#8-contribuer) |
 
-### Organisation
+## 1. Organisation du dépôt
 
-Ce [monorepo](https://en.wikipedia.org/wiki/Monorepo) contient les 2 composantes du projet "MicroCRM":
+Ce [monorepo](https://en.wikipedia.org/wiki/Monorepo) contient les deux parties de
+l'application et tout ce qui les contrôle et les livre.
 
-- La partie serveur (ou "backend"), en Java SpringBoot 3;
-- La partie cliente (ou "frontend"), en Angular 17.
+| Chemin | Contenu |
+|---|---|
+| `back/` | API REST en Java Spring Boot 3, son `Dockerfile` |
+| `front/` | interface en Angular 17, servie par Caddy, son `Dockerfile` |
+| `compose.yaml` | lance le front et le back ensemble sur un poste |
+| `scripts/run-tests.sh` | lance les tests du front ou du back, avec la couverture |
+| `.gitlab-ci.yml` | le pipeline CI/CD |
+| `sonar-project.properties` | réglages de l'analyse SonarQube |
+| `.releaserc.json` | réglages de semantic-release (calcul des versions) |
+| `.trivyignore` | failles acceptées temporairement, avec raison et date de fin |
+| `docs/` | documentation CI/CD, décisions et leur raison |
 
-Une intégration basique avec Gitlab CI est définie via le fichier [`.gitlab-ci.yml`](./.gitlab-ci.yml).
+## 2. Lancer l'application en local
 
-### Démarrer avec les sources
-
-#### Serveur
-
-##### Dépendances
-
-- [OpenJDK >= 17](https://openjdk.org/)
-
-##### Procédure
-
-1. Se positionner dans le répertoire `back` avec une invite de commande:
-
-   ```shell
-   cd back
-   ```
-
-2. Construire le JAR:
-
-   ```shell
-   # Sur Linux
-   ./gradlew build
-
-   # Sur Windows
-   gradlew.bat build
-   ```
-
-3. Démarrer le service:
-
-   ```shell
-   java -jar build/libs/microcrm-0.0.1-SNAPSHOT.jar
-   ```
-
-Puis ouvrir l'URL http://localhost:8080 dans votre navigateur.
-
-#### Client
-
-##### Dépendances
-
-- [NPM >= 10.2.4](https://www.npmjs.com/)
-
-##### Procédure
-
-1. Se positionner dans le répertoire `front` avec une invite de commande:
-
-   ```shell
-   cd front
-   ```
-
-2. (La première fois seulement) Installer les dépendances NodeJS:
-
-   ```shell
-   npm install
-   ```
-
-3. Démarrer le service de développement:
-
-   ```shell
-   npx @angular/cli serve
-   ```
-
-Puis ouvrir l'URL http://localhost:4200 dans votre navigateur.
-
-### Exécution des tests
-
-#### Client
-
-**Dépendances**
-
-- Google Chrome ou Chromium
-
-Dans votre terminal:
-
-```shell
-cd front
-CHROME_BIN=</path/to/google/chrome> npm test
-```
-
-#### Serveur
-
-Dans votre terminal:
-
-```shell
-cd back
-./gradlew test
-```
-
-### Images Docker
-
-Chaque application a son `Dockerfile` : `front/Dockerfile` (Angular, servi par Caddy) et
-`back/Dockerfile` (API Spring Boot). Les deux images tournent sans les droits root.
-
-#### Lancer toute l'application
+### Avec Docker (le plus simple)
 
 Prérequis : Docker (Docker Desktop sur Mac ou Windows). Depuis la racine du dépôt :
 
@@ -126,6 +52,57 @@ docker compose up --build
 
 Pour tout arrêter : `docker compose down`.
 
+### Depuis les sources
+
+**Back** (prérequis : [OpenJDK 17](https://adoptium.net/)) :
+
+```shell
+cd back
+./gradlew build                                  # gradlew.bat build sous Windows
+java -jar build/libs/microcrm-0.0.1-SNAPSHOT.jar
+```
+
+L'API répond sur http://localhost:8080.
+
+**Front** (prérequis : [Node.js 24](https://nodejs.org/), npm 10 ou plus) :
+
+```shell
+cd front
+npm install                                      # la premiere fois seulement
+npx @angular/cli serve
+```
+
+L'application répond sur http://localhost:4200.
+
+**Limite connue** : le front appelle l'API à l'adresse écrite dans
+`front/src/app/config.ts` (`http://localhost:8080`). Cela fonctionne sur un poste de
+travail, pas ailleurs. Correction prévue avec le déploiement sur Kubernetes.
+
+## 3. Tests
+
+Une seule commande, la même sur un poste et dans le pipeline :
+
+```shell
+scripts/run-tests.sh front      # tests Angular (Karma), prerequis : Node.js, Chrome ou Chromium
+scripts/run-tests.sh back       # tests Spring Boot (JUnit), prerequis : JDK 17
+```
+
+Les rapports sont rangés dans `test-results/<app>/` et la couverture s'affiche à la fin
+(`Line coverage: 60.0%`). Le script est décrit en [section 7](#7-scripts).
+
+Si Chrome n'est pas trouvé : `CHROME_BIN=/chemin/vers/chrome scripts/run-tests.sh front`.
+
+| Partie | Outil | Tests | Ce qu'ils vérifient |
+|---|---|---|---|
+| front | Karma + Jasmine | 8 | chaque composant et service se crée ; le titre s'affiche |
+| back | JUnit + Spring Boot Test | 2 | l'application démarre ; une personne s'enregistre en base |
+
+## 4. Images Docker
+
+Chaque application a son `Dockerfile` : `front/Dockerfile` (Angular, servi par Caddy) et
+`back/Dockerfile` (API Spring Boot). Les deux images partent d'images officielles et
+tournent sans les droits root.
+
 Pour une seule image, par exemple l'API :
 
 ```shell
@@ -135,10 +112,7 @@ docker run --rm -p 8080:8080 microcrm-back
 
 (Le front de la même façon, depuis `front/`, avec `-p 8081:8080`.)
 
-**Limite** : le front appelle l'API à l'adresse écrite dans `front/src/app/config.ts`
-(`http://localhost:8080`). Cela fonctionne sur un poste de travail, pas ailleurs.
-
-#### Du poste de travail à Kubernetes
+### Du poste de travail à Kubernetes
 
 `docker compose` est l'outil du poste de travail : il pilote une seule machine. Dans le
 pipeline, les images sont construites par les jobs `build-front` et `build-back`, puis
@@ -157,3 +131,235 @@ Chaque rôle de compose a son équivalent dans Kubernetes :
 | ouvrir vers l'extérieur | `ports:` | la gateway |
 | attendre qu'un service soit prêt | `depends_on` et `HEALTHCHECK` | les *probes* (readiness, liveness) |
 | limiter qui parle à qui | rien par défaut | une *NetworkPolicy* |
+
+## 5. Pipeline CI/CD
+
+Le pipeline est décrit dans [`.gitlab-ci.yml`](./.gitlab-ci.yml), découpé en chapitres
+commentés. Il répond à une question : **ce code peut-il être livré ?** Si oui, sur
+`main`, il le livre : une version, des images étiquetées, des notes de version.
+
+### 5.1 Quand il se lance
+
+| Événement | Pipeline | Ce qui tourne |
+|---|---|---|
+| push sur une branche sans merge request | de branche | tous les contrôles, sauf SonarQube (offre gratuite : `main` et merge requests seulement) |
+| push sur une branche avec une merge request ouverte | de merge request, un seul | tous les contrôles ; résultats affichés dans la merge request |
+| fusion dans `main` | de `main` | tous les contrôles, puis la release |
+
+Un nouveau push annule le pipeline encore en cours sur la même branche : seul le dernier
+code compte.
+
+### 5.2 Les étapes
+
+Chaque job n'attend que ce dont il a besoin : le lint, les tests et le build démarrent
+ensemble, et un seul passage montre tous les problèmes. La release, elle, attend que
+**tout** soit vert.
+
+```mermaid
+flowchart LR
+  push["Push ou merge request"] --> test["test : lint, tests, dependances, secrets"]
+  push --> build["build : une image front, une image back"]
+  test --> sonar["scan : quality gate SonarQube"]
+  build --> trivy["scan : Trivy sur les images"]
+  sonar --> rel["release, sur main : version, notes, etiquettes"]
+  trivy --> rel
+  test --> rel
+  classDef default fill:#111,stroke:#777,color:#eee
+  classDef gate fill:#111,stroke:#e57373,color:#eee
+  class sonar,trivy gate
+```
+
+| Stage | Job | Ce qu'il fait | Bloque si… |
+|---|---|---|---|
+| test | `lint-dockerfile` | relit les `Dockerfile` avec Trivy | une seule alerte |
+| test | `lint-scripts` | relit les scripts Bash avec ShellCheck | une seule alerte |
+| test | `test-front` | tests Angular, rapport de tests et couverture | un test échoue |
+| test | `test-back` | tests Spring Boot, rapport de tests et couverture | un test échoue |
+| test | `scan-deps-front` | cherche les failles connues des dépendances npm de production | faille HIGH ou CRITICAL corrigeable |
+| test | `detect-secrets` | cherche mots de passe, jetons et clés dans **tout l'historique** git (Gitleaks) | un secret trouvé |
+| build | `build-front`, `build-back` | construit l'image, la pousse au registre GitLab, étiquetée par le SHA court du commit | le build échoue |
+| scan | `sonar` | analyse le code et la couverture (SonarQube Cloud), attend la quality gate | gate rouge |
+| scan | `scan-image-front`, `scan-image-back` | cherche les failles connues dans l'image du registre (Trivy) | faille HIGH ou CRITICAL corrigeable, système en fin de vie |
+| release | `release` | sur `main` : calcule la version, pose le tag `vX.Y.Z`, crée la release GitLab | — |
+| release | `tag-images` | sur `main` : ajoute l'étiquette `X.Y.Z` aux images déjà scannées, sans les reconstruire | — |
+
+**Build once** : l'image versionnée est exactement celle que Trivy a scannée (même
+digest). Ce que les Ops déploient est ce qui a été contrôlé.
+
+### 5.3 Configuration
+
+**Dans le dépôt**
+
+| Fichier | Ce qu'on y règle |
+|---|---|
+| `.gitlab-ci.yml` | les jobs, leurs images (versions exactes), leurs règles de blocage |
+| `sonar-project.properties` | projet SonarQube, dossiers analysés, rapports de couverture |
+| `.releaserc.json` | quels commits produisent une version, sections des notes |
+| `.trivyignore` | failles acceptées, chacune avec une date de fin (`exp:`) |
+| `.gitleaksignore` (absent tant qu'inutile) | faux positifs de Gitleaks acceptés |
+
+**Dans GitLab** (projet `microcrm`, rôle Maintainer)
+
+| Réglage | Où | Valeur |
+|---|---|---|
+| branche protégée | *Settings → Repository → Branch rules* | `main` : fusion par les Maintainers, push direct par personne, force push interdit |
+| pipeline obligatoire | *Settings → Merge requests → Merge checks* | « Pipelines must succeed » coché, « Skipped pipelines are considered successful » décoché |
+| push par le jeton du job | *Settings → CI/CD → Job token permissions* | « Allow Git push requests to the repository » coché (tag de version) |
+| nettoyage du registre | *Settings → Packages and registries → Cleanup policies* | chaque semaine ; versions `X.Y.Z` gardées ; autres étiquettes supprimées après 30 jours, sauf les 10 dernières |
+| alerte d'échec | *Settings → Integrations → Pipeline status emails* | branche par défaut, « Notify only when pipeline status changes » |
+| avis de version | cloche du projet → *Custom* | « Release is created », à cocher par chaque membre |
+
+**Aucun secret n'est stocké** : SonarQube, le registre et la release utilisent des
+identifiants que GitLab crée pour chaque job et qui disparaissent avec lui.
+
+### 5.4 Lire les résultats
+
+| Question | Où regarder |
+|---|---|
+| ma merge request est-elle fusionnable ? | la merge request : pipeline et quality gate |
+| quel test a échoué ? | onglet **Tests** du pipeline |
+| quelle couverture ? | colonne **Coverage** des jobs ; détail dans SonarQube Cloud (lien dans le log du job `sonar`) |
+| quelles failles, y compris celles acceptées ? | widget **Code Quality** de la merge request |
+| pourquoi un job est rouge ? | son log : la dernière erreur dit quelle règle a bloqué |
+| quelles versions existent ? | *Deploy → Releases* et *Deploy → Container Registry* |
+
+### 5.5 Modifier le pipeline
+
+Le quota des runners partagés est limité (400 minutes par mois) : **tout ce qui se vérifie
+en local l'est avant de pousser**. Les mêmes outils, aux mêmes versions que le pipeline,
+depuis la racine du dépôt :
+
+```shell
+# Lint des Dockerfile
+docker run --rm -v "$PWD:/src" -w /src aquasec/trivy:0.77.0 \
+  config --misconfig-scanners dockerfile --skip-check-update --exit-code 1 .
+
+# Lint des scripts
+docker run --rm -v "$PWD:/src" -w /src koalaman/shellcheck-alpine:v0.12.0 \
+  sh -c 'shellcheck scripts/*.sh'
+
+# Secrets dans l'historique
+docker run --rm -v "$PWD:/src:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 \
+  git --redact --verbose /src
+
+# Tests
+scripts/run-tests.sh front && scripts/run-tests.sh back
+```
+
+La syntaxe du `.gitlab-ci.yml` se vérifie dans GitLab sans lancer de pipeline : *Build →
+Pipeline editor → Validate*. Un code de sortie autre que 0 veut dire « échec » ; c'est le
+log qui dit lequel.
+
+## 6. Versions et déploiement
+
+### 6.1 Comment naît une version
+
+À chaque fusion dans `main`, une fois tous les contrôles verts, semantic-release lit les
+messages de commit depuis la dernière version ([Conventional Commits](https://www.conventionalcommits.org/fr/)) :
+
+| Commit depuis la dernière version | Exemple | Version |
+|---|---|---|
+| `fix:` ou `build:` | `fix(front): keep the search filter after saving` | 1.0.0 → **1.0.1** |
+| `feat:` | `feat(back): add person phone number` | 1.0.1 → **1.1.0** |
+| `!` après le type, ou `BREAKING CHANGE:` | `feat(back)!: rename the /persons endpoint` | 1.1.0 → **2.0.0** |
+| seulement `docs:`, `ci:`, `test:`, `chore:`, `refactor:` | `ci: cache gradle downloads` | pas de version |
+
+Une version, c'est :
+- un tag `vX.Y.Z` sur le commit fusionné ;
+- une release GitLab avec ses notes (*Deploy → Releases*) ;
+- deux images étiquetées `X.Y.Z` dans le registre.
+
+Les numéros de `package.json` et `build.gradle` ne sont pas mis à jour : le tag et
+l'étiquette d'image font foi.
+
+### 6.2 Récupérer une version
+
+Les images sont nommées `registry.gitlab.com/younesyousfipro-group/orion/microcrm/<app>:<étiquette>`,
+avec `<app>` = `front` ou `back`, et `<étiquette>` = une version (`1.0.0`, gardée pour
+toujours) ou un SHA court de commit (`45abd15`, gardé 30 jours).
+
+```shell
+docker run --rm -p 8080:8080 registry.gitlab.com/younesyousfipro-group/orion/microcrm/back:1.0.0
+docker run --rm -p 8081:8080 registry.gitlab.com/younesyousfipro-group/orion/microcrm/front:1.0.0
+```
+
+Jamais d'étiquette `latest` : une étiquette qui bouge ne dit plus ce qui tourne.
+
+### 6.3 Revenir en arrière
+
+Revenir en arrière, c'est **redéployer la version précédente** : ses images n'ont pas
+bougé et ne sont jamais effacées. Exemple : `1.1.0` pose problème, on relance les images
+`1.0.1`. Puis on corrige par un nouveau commit `fix:` qui produira `1.1.1` ; on ne supprime
+ni tag ni release.
+
+### 6.4 Déploiement dans un environnement
+
+À venir : déploiement sur Kubernetes par charts Helm (staging automatique depuis `main`,
+production par un job manuel). Cette section sera complétée à ce moment-là.
+
+## 7. Scripts
+
+### `scripts/run-tests.sh`
+
+| | |
+|---|---|
+| **But** | lancer les tests du front ou du back avec la couverture, par la même commande sur un poste et dans le pipeline : « ça passe chez moi » veut dire « ça passe dans le pipeline » |
+| **Usage** | `scripts/run-tests.sh front` ou `scripts/run-tests.sh back`, depuis n'importe quel dossier |
+| **Paramètre** | `front` ou `back`, obligatoire ; `CHROME_BIN` (variable d'environnement, front) : chemin du navigateur si Chrome n'est pas trouvé |
+| **Prérequis** | front : Node.js, npm, Chrome ou Chromium ; back : Java 17 |
+| **Sortie** | dans `test-results/<app>/` : les rapports de tests (XML JUnit) et de couverture (front : `lcov.info` ; back : `jacocoTestReport.csv` et `.xml`) ; à l'écran : `Line coverage: X%`, lu par GitLab |
+| **Codes de sortie** | `0` tous les tests passent ; `2` le script lui-même n'a pas pu tourner (outil absent, rapport manquant) ; autre : des tests ont échoué (code de npm ou de Gradle) |
+
+**Fonctionnement**
+1. Vérifie le paramètre, se place dans le dossier de l'application, efface les anciens
+   rapports.
+2. Front : installe les dépendances si `node_modules` manque (`npm ci`), puis lance Karma
+   une fois, dans un Chrome sans fenêtre. Back : lance `./gradlew clean test`, qui produit
+   aussi la couverture (JaCoCo).
+3. Rassemble les rapports dans `test-results/<app>/`, **même si des tests ont échoué** :
+   c'est là qu'on a besoin de savoir lesquels.
+4. Calcule et affiche la couverture des lignes, puis rend le code de sortie des tests.
+
+Le script est vérifié par ShellCheck à chaque pipeline (job `lint-scripts`).
+
+### Pas d'autre script, et pourquoi
+
+| Besoin | Réponse |
+|---|---|
+| notification des résultats | fonction native de GitLab (section 5.3) : aucun code ni secret à maintenir |
+| versions et étiquettes d'images | semantic-release et `crane`, dans le pipeline (section 6.1) |
+| sauvegarde | rien à sauvegarder aujourd'hui : la base HyperSQL est en mémoire, effacée à chaque redémarrage. Le script viendra avec les premières données persistantes |
+| déploiement | à venir avec Kubernetes (section 6.4) |
+
+## 8. Contribuer
+
+1. **Créer une branche courte** depuis `main`, nommée d'après ce qu'elle apporte :
+   `feat/person-phone`, `fix/search-filter`, `ci/release`.
+2. **Commiter en Conventional Commits**, en anglais : `type(scope): description`. Types :
+   `feat` `fix` `build` `docs` `ci` `test` `chore` `refactor` ; scope `front` ou `back` si
+   utile. Le message décide de la version (section 6.1) : un `fix:` mal nommé `chore:` ne
+   sera jamais livré.
+3. **Vérifier en local** ce qui peut l'être (section 5.5), puis pousser.
+4. **Ouvrir une merge request vers `main`.** Elle n'est fusionnable que si son pipeline
+   est vert : tests, quality gate SonarQube (couverture d'au moins 80 % sur le code
+   nouveau), aucune faille grave corrigeable, aucun secret.
+5. **Faire relire** par une autre personne, si possible de l'autre équipe (Dev ↔ Ops).
+6. **Fusionner.** Le pipeline de `main` produit la version s'il y a lieu.
+
+**Si un contrôle bloque**
+
+| Cas | Que faire |
+|---|---|
+| test rouge, quality gate rouge | corriger le code ou ajouter les tests manquants |
+| faille dans une dépendance ou une image | monter la version de la bibliothèque ou de l'image de base. Si c'est impossible tout de suite : l'ajouter à `.trivyignore` avec sa raison et une date de fin (`exp:AAAA-MM-JJ`), décision écrite dans `docs/decisions.md` |
+| secret détecté | **révoquer le secret d'abord** (il est déjà public si la branche est poussée), puis le retirer. Faux positif : l'ajouter à `.gitleaksignore` avec sa raison |
+| alerte de lint | corriger ; une exception justifiée s'écrit dans le fichier contrôlé, à côté de la ligne |
+
+## 9. Documentation
+
+| Document | Contenu |
+|---|---|
+| [`docs/documentation-cicd.md`](./docs/documentation-cicd.md) | stratégie de tests, sécurité, releases et rollback |
+| [`docs/decisions.md`](./docs/decisions.md) | chaque choix technique, les options écartées et pourquoi |
+| [`docs/veille-audit-recommandations.md`](./docs/veille-audit-recommandations.md) | audit de la CI d'origine et recommandations |
+| [`docs/plan-normalisation-ci.md`](./docs/plan-normalisation-ci.md) | normes de l'équipe et plan de mise en œuvre |
