@@ -326,3 +326,79 @@ detect-secrets:
   script:
     # --redact: the log shows where a secret is, never its value
     - gitleaks git --redact --verbose .
+
+
+# ---------------------------------------------------------------------------
+# 9. Release
+# ---------------------------------------------------------------------------
+# On main only, once every check above has passed. semantic-release reads
+# the commit messages since the last version tag. If one of them is a fix:,
+# feat: or build:, it tags the merged commit vX.Y.Z and creates the GitLab
+# release with its notes. Settings: .releaserc.json.
+#
+# No release commit: the tag goes on the very commit whose images were just
+# built and scanned. tag-images then adds the version to those images,
+# without building them again: the image the Ops team runs is the image
+# that was checked.
+
+# No needs: the job waits for every job of the earlier stages, so any
+# failing check stops the release.
+release:
+  stage: release
+  image: node:24
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  # Never stopped halfway by a newer pipeline (tag pushed, release missing),
+  # and never two releases at the same time
+  interruptible: false
+  resource_group: release
+  variables:
+    # Full Git history: with the default shallow clone, the last version
+    # tag can be missing, and semantic-release would start again at 1.0.0
+    GIT_DEPTH: "0"
+    # semantic-release pushes the tag with this token. The job token is
+    # given by GitLab for this job only: no secret stored. It may push
+    # because the project allows it (Settings > CI/CD > Job token
+    # permissions), and main still refuses any direct push.
+    GITLAB_TOKEN: $CI_JOB_TOKEN
+  # Exact versions: a new release of these tools only runs once we choose it
+  before_script:
+    - >-
+      npm install -g
+      semantic-release@25.0.9
+      @semantic-release/commit-analyzer@13.0.1
+      @semantic-release/release-notes-generator@14.1.1
+      @semantic-release/exec@7.1.0
+      @semantic-release/gitlab@13.3.5
+      conventional-changelog-conventionalcommits@9.3.1
+  script:
+    - semantic-release
+  # VERSION=X.Y.Z, written by semantic-release only when it made a release,
+  # and handed to tag-images as a variable
+  artifacts:
+    reports:
+      dotenv: release.env
+
+# Adds the version tag to the front and back images of this commit, straight
+# in the registry: crane copies no layer, both tags point to the same image
+# (same digest).
+tag-images:
+  stage: release
+  needs: [release]
+  image:
+    name: gcr.io/go-containerregistry/crane/debug:v0.22.1   # debug = with a shell
+    entrypoint: [""]   # let GitLab run our script instead of the image's command
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  interruptible: false
+  script:
+    - |
+      if [ -z "$VERSION" ]; then
+        echo "No new version (no fix, feat or build commit): nothing to tag"
+        exit 0
+      fi
+    # Registry login given by GitLab for this job only, password kept out of
+    # the command line
+    - echo "$CI_REGISTRY_PASSWORD" | crane auth login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - crane tag "$CI_REGISTRY_IMAGE/front:$CI_COMMIT_SHORT_SHA" "$VERSION"
+    - crane tag "$CI_REGISTRY_IMAGE/back:$CI_COMMIT_SHORT_SHA" "$VERSION"
