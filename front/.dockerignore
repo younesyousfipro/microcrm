@@ -1,0 +1,7 @@
+# Files never sent to docker build: installed packages, build output,
+# caches and test reports. The image rebuilds everything from the sources.
+node_modules
+dist
+.angular
+coverage
+reports

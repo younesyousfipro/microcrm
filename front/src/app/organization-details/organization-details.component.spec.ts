@@ -5,7 +5,7 @@ import { HttpClientTestingModule } from '@angular/common/http/testing';
 import { RouterTestingModule } from "@angular/router/testing";
 
 
-describe('IndividualDetailsComponent', () => {
+describe('OrganizationDetailsComponent', () => {
   let component: OrganizationDetailsComponent;
   let fixture: ComponentFixture<OrganizationDetailsComponent>;
 

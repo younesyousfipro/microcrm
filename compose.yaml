@@ -1,0 +1,26 @@
+# Runs the whole MicroCRM application on a laptop, with one command:
+#
+#   docker compose up --build
+#
+# Then open the application at http://localhost:8081 (the API answers at
+# http://localhost:8080). Stop everything with: docker compose down
+#
+# For a laptop only. The front calls the API at http://localhost:8080 (the
+# address is written in front/src/app/config.ts). That works here because
+# the browser runs on the same machine and the API is published on port
+# 8080. Anywhere else (Kubernetes, cloud), the address must change.
+
+services:
+  # Spring Boot API, built from back/Dockerfile
+  back:
+    build: ./back
+    ports:
+      - "8080:8080"
+
+  # Angular application served by Caddy, built from front/Dockerfile.
+  # It does not wait for the API: it only sends files to the browser, and
+  # the browser calls the API itself.
+  front:
+    build: ./front
+    ports:
+      - "8081:8080"

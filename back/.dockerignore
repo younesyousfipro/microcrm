@@ -1,0 +1,5 @@
+# Files never sent to docker build: local build output and caches.
+# The image rebuilds everything from the sources.
+.gradle
+build
+bin

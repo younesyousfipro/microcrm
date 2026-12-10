@@ -3,6 +3,7 @@ plugins {
 	id 'org.springframework.boot' version '3.2.5'
 	id 'io.spring.dependency-management' version '1.1.4'
 	id 'com.adarshr.test-logger' version '4.0.0'
+	id 'jacoco'
 }
 
 group = 'com.openclassroom.devops.orion'
@@ -28,4 +29,15 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    // Coverage report written after every test run, even when a test fails
+    finalizedBy jacocoTestReport
+}
+
+// csv: read by scripts/run-tests.sh to print the coverage percentage
+// xml: read by SonarQube
+jacocoTestReport {
+    reports {
+        xml.required = true
+        csv.required = true
+    }
 }

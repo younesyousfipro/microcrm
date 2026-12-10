@@ -1,0 +1,12 @@
+# Caddy configuration of the MicroCRM front end: serves the Angular files.
+#
+# ":8080" = plain HTTP on port 8080. With a port and no host name, Caddy
+# does not switch to HTTPS on its own: encryption belongs to the entry point
+# of the platform (the gateway), with a real certificate.
+:8080 {
+	root * /srv
+	encode gzip
+	# Angular handles its own pages: any unknown path gets index.html
+	try_files {path} /index.html
+	file_server
+}
