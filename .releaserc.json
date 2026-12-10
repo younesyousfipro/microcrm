@@ -1,0 +1,22 @@
+{
+  "branches": ["main"],
+  "preset": "conventionalcommits",
+  "releaseRules": [{ "type": "build", "release": "patch" }],
+  "presetConfig": {
+    "types": [
+      { "type": "feat", "section": "Features" },
+      { "type": "fix", "section": "Bug Fixes" },
+      { "type": "perf", "section": "Performance Improvements" },
+      { "type": "build", "section": "Build System" }
+    ]
+  },
+  "plugins": [
+    "@semantic-release/commit-analyzer",
+    "@semantic-release/release-notes-generator",
+    [
+      "@semantic-release/exec",
+      { "successCmd": "echo \"VERSION=${nextRelease.version}\" > release.env" }
+    ],
+    ["@semantic-release/gitlab", { "useJobToken": true }]
+  ]
+}
