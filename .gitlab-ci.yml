@@ -6,12 +6,12 @@
 
 
 # ---------------------------------------------------------------------------
-# 1. When a pipeline starts
+# 1. Pipeline triggers
 # ---------------------------------------------------------------------------
-# - push on a branch without a merge request: a branch pipeline
-# - push on a branch with an open merge request: a merge request pipeline
-#   only, never both (SonarQube needs the merge request to comment on it)
-# - merge into main: a branch pipeline on main
+# Different pipelines start when:
+# - a branch without a merge request is pushed -> checks, no SonarQube
+# - a branch with a merge request is pushed -> checks + SonarQube on the MR
+# - code is merged into main -> checks + SonarQube + release (version, tag)
 
 workflow:
   rules:
@@ -40,14 +40,12 @@ stages:
 # ---------------------------------------------------------------------------
 # 3. Lint
 # ---------------------------------------------------------------------------
-# A linter reads files without running them and compares them to known rules.
-# Any warning fails the job. An accepted exception is written in the checked
-# file itself, next to the line, so it shows up in code review.
+# A linter reads files without running them and compares them to known rules:
+# - A warning fails the job
+# - An accepted exception shows up in code review
 
-# Dockerfiles: the configuration scan of Trivy, the tool the Ops team already
-# uses for images. Trivy is given the whole repository and finds every
-# Dockerfile in it by itself (front/Dockerfile and back/Dockerfile), so
-# adding a Dockerfile needs no change here. All other files are ignored.
+# Trivy, a security scanner the Ops team already uses, finds every Dockerfile
+# in the repository by itself.
 lint-dockerfile:
   stage: test
   image:
@@ -59,7 +57,8 @@ lint-dockerfile:
     # we choose to upgrade Trivy
     - trivy config --misconfig-scanners dockerfile --skip-check-update --exit-code 1 .
 
-# Bash scripts: ShellCheck. gradlew is left out: Gradle generates it.
+# ShellCheck, a linter for Bash, checks our scripts/.
+# The gradlew script in back/ is skipped because it is generated.
 lint-scripts:
   stage: test
   image: koalaman/shellcheck-alpine:v0.12.0
@@ -135,21 +134,22 @@ test-back:
       - test-results/
       - back/build/classes/java/main/   # compiled code, read by SonarQube
     reports:
-      # Only the TEST-*.xml files: the JaCoCo XML next to them is not a test list
+      # Only the TEST-*.xml files: the JaCoCo XML next to them is not a
+      # test list
       junit: test-results/back/TEST-*.xml
 
 
 # ---------------------------------------------------------------------------
 # 5. Code analysis: SonarQube
 # ---------------------------------------------------------------------------
-# Sends the code and the coverage reports of the test jobs to SonarQube Cloud,
-# then waits for the quality gate: if it fails, this job fails and the merge
-# request cannot be merged. Settings: sonar-project.properties.
+# SonarQube Cloud, a code quality service, reads the code and the test
+# coverage, then gives a pass or fail verdict: the quality gate.
+# In case of failure the merge request cannot be merged.
+# Settings: sonar-project.properties.
 
-# Official SonarSource component: the job proves to SonarQube Cloud which
-# project it comes from, and gets a token that lasts 30 minutes. No SonarQube
-# token is stored in GitLab. Exact version, not @1: a new release of this code
-# only runs in our pipeline once we have chosen it.
+# sonarqube-auth, a GitLab component published by SonarSource, logs the job
+# in to SonarQube Cloud with a temporary token, so no SonarQube password is
+# kept in GitLab.
 include:
   - component: $CI_SERVER_FQDN/sonarsource/sonarqube-auth-component/sonarqube-auth@1.2.0
 
@@ -198,15 +198,12 @@ sonar:
 # GitLab registry. Everything after uses these exact images: Trivy scans
 # them, the release adds a version number without building them again. So
 # the image the Ops team runs is the image that was checked.
-#
-# Tag: the short commit SHA, never "latest". This tag never moves: it tells
-# which code runs, and going back means deploying the previous tag.
 
-# Common part of the two build jobs, with Docker-in-Docker: the job holds
-# the docker command, and the dind service next to it is the Docker engine
-# that builds. Same docker build as on a laptop. The engine needs a
-# privileged runner: fine on GitLab shared runners (one throwaway machine
-# per job), to review before using our own runner.
+# A common part for the two build jobs is Docker-in-Docker (dind). It is a
+# Docker engine started next to the job, as a service, because the job runs
+# in a container that has none to build images. dind needs a privileged
+# runner: fine on GitLab shared runners (a throwaway machine per job), to
+# review before we use our own runner.
 .build:
   stage: build
   needs: []   # starts at once, next to lint and tests
@@ -221,7 +218,9 @@ sonar:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
     # Each application is built from its own folder, with its own
-    # Dockerfile: the same command as on a laptop (see the README)
+    # Dockerfile: the same command as on a laptop (see the README).
+    # The image is tagged with the short commit SHA, never "latest", so the
+    # tag always tells which code is inside.
     - docker build -t "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA" "$APP"
     - docker push "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA"
 
@@ -239,10 +238,9 @@ build-back:
 # ---------------------------------------------------------------------------
 # 7. Security scans: Trivy
 # ---------------------------------------------------------------------------
-# Trivy lists what is installed (system packages, Java libraries, the Go
-# libraries inside Caddy, npm packages) and compares it to a database of
-# known vulnerabilities (CVE), downloaded fresh on every run: an image that does not change can still
-# get new CVEs, and we want to know.
+# Trivy lists what is installed (system packages, Java libraries...) and
+# compares it to a database of known vulnerabilities (CVE), downloaded fresh
+# on every run.
 #
 # Rule:
 # - the job fails on a HIGH or CRITICAL vulnerability that has a fix,
@@ -308,14 +306,13 @@ scan-deps-front:
 # ---------------------------------------------------------------------------
 # 8. Secrets: Gitleaks
 # ---------------------------------------------------------------------------
-# Gitleaks looks for passwords, tokens and keys in every commit of the
-# branch, not only in today's files: a secret removed by a later commit can
-# still be read in the history, and this project is public. Any finding fails
-# the job: revoke the secret first, then remove it. An accepted false
-# positive goes in .gitleaksignore, with a reason.
+# Gitleaks looks for hardcoded passwords, tokens and keys in every commit of
+# the history: a secret deleted later can still be read in an old commit.
+# Any finding fails the job: revoke the secret first, then remove it. An
+# accepted false positive goes in .gitleaksignore, with a reason.
 #
-# We use it instead of the GitLab secret detection component (which runs
-# Gitleaks too) because on the Free plan the component never blocks a merge.
+# We use it instead of the GitLab secret detection: in the free plan it is
+# non blocking.
 detect-secrets:
   stage: test
   image:
@@ -329,39 +326,32 @@ detect-secrets:
 
 
 # ---------------------------------------------------------------------------
-# 9. Release
+# 9. Release (main only, once every check above has passed)
 # ---------------------------------------------------------------------------
-# On main only, once every check above has passed. semantic-release reads
-# the commit messages since the last version tag. If one of them is a fix:,
-# feat: or build:, it tags the merged commit vX.Y.Z and creates the GitLab
-# release with its notes. Settings: .releaserc.json.
+# semantic-release, a versioning tool, reads the commit messages since the
+# last version tag. If one of them is a fix:, feat: or build:, it tags the
+# merged commit vX.Y.Z and creates the GitLab release with its notes.
+# Settings: .releaserc.json.
 #
-# No release commit: the tag goes on the very commit whose images were just
-# built and scanned. tag-images then adds the version to those images,
-# without building them again: the image the Ops team runs is the image
-# that was checked.
+# The images are not built again: crane, a registry tool, adds the version
+# to the images already built and scanned for this commit (job tag-images).
+# So the image the Ops team runs is the image that was checked.
 
-# No needs: the job waits for every job of the earlier stages, so any
-# failing check stops the release.
 release:
   stage: release
   image: node:24
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-  # Never stopped halfway by a newer pipeline (tag pushed, release missing),
-  # and never two releases at the same time
-  interruptible: false
-  resource_group: release
+  interruptible: false       # a release always finishes, even if a new merge arrives
+  resource_group: release    # never two releases at the same time
   variables:
-    # Full Git history: with the default shallow clone, the last version
-    # tag can be missing, and semantic-release would start again at 1.0.0
+    # "0" = Full Git history (GitLab only fetches the last 20 commits by
+    # default).
     GIT_DEPTH: "0"
     # semantic-release pushes the tag with this token. The job token is
-    # given by GitLab for this job only: no secret stored. It may push
-    # because the project allows it (Settings > CI/CD > Job token
-    # permissions), and main still refuses any direct push.
+    # given by GitLab for this job only: no secret stored.
     GITLAB_TOKEN: $CI_JOB_TOKEN
-  # Exact versions: a new release of these tools only runs once we choose it
+  # Pinned versions: a new release of these tools only runs once we choose it
   before_script:
     - >-
       npm install -g
@@ -380,13 +370,14 @@ release:
       dotenv: release.env
 
 # Adds the version tag to the front and back images of this commit, straight
-# in the registry: crane copies no layer, both tags point to the same image
-# (same digest).
+# in the registry: the same image just gets a second name, nothing is copied.
+# Example: back:a1b2c3d4 (the commit) also becomes back:1.0.1 (the version).
+# The Ops team deploys by version, and the registry keeps versions forever.
 tag-images:
   stage: release
   needs: [release]
   image:
-    name: gcr.io/go-containerregistry/crane/debug:v0.22.1   # debug = with a shell
+    name: gcr.io/go-containerregistry/crane/debug:v0.22.1
     entrypoint: [""]   # let GitLab run our script instead of the image's command
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
