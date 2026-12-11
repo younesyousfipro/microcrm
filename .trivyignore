@@ -15,9 +15,14 @@
 # ---------------------------------------------------------------------------
 # Front image: a Go library inside the Caddy program
 # ---------------------------------------------------------------------------
-# Caddy 2.11.9 (latest release) is built with golang.org/x/net v0.60.0. The
-# fix (v0.62.0) is already in the Caddy source code but not released yet:
-# the caddy:2-alpine tag will pick up the next release by itself.
+# Caddy 2.11.9 (latest release) is built with old versions of two Go
+# libraries. Both fixes are already in the Caddy source code but not released
+# yet: the caddy:2-alpine tag will pick up the next release by itself.
 
-# golang.org/x/net: denial of service
-CVE-2026-78661 exp:2026-12-18
+# golang.org/x/net v0.60.0: denial of service (fixed in v0.62.0)
+CVE-2026-78661 exp:2027-01-09
+
+# github.com/klauspost/compress v1.20.1: denial of service with crafted zstd
+# input (fixed in v1.20.2). Found on 2026-12-11 with no code change: the
+# vulnerability database had been updated.
+CVE-2026-116591 exp:2027-01-09
