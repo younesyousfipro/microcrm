@@ -140,7 +140,73 @@ test-back:
 
 
 # ---------------------------------------------------------------------------
-# 5. Code analysis: SonarQube
+# 5. Secrets: Gitleaks
+# ---------------------------------------------------------------------------
+# Gitleaks looks for hardcoded passwords, tokens and keys in every commit of
+# the history: a secret deleted later can still be read in an old commit.
+# Any finding fails the job: revoke the secret first, then remove it. An
+# accepted false positive goes in .gitleaksignore, with a reason.
+#
+# We use it instead of the GitLab secret detection: in the free plan it is
+# non blocking.
+detect-secrets:
+  stage: test
+  image:
+    name: ghcr.io/gitleaks/gitleaks:v8.30.1
+    entrypoint: [""]   # let GitLab run our script instead of the image's command
+  variables:
+    GIT_DEPTH: "0"   # full Git history, not only the last commits
+  script:
+    # --redact: the log shows where a secret is, never its value
+    - gitleaks git --redact --verbose .
+
+
+# ---------------------------------------------------------------------------
+# 6. Images
+# ---------------------------------------------------------------------------
+# Every push builds the front and back images once and stores them in the
+# GitLab registry. Everything after uses these exact images: Trivy scans
+# them, the release adds a version number without building them again. So
+# the image the Ops team runs is the image that was checked.
+
+# A common part for the two build jobs is Docker-in-Docker (dind). It is a
+# Docker engine started next to the job, as a service, because the job runs
+# in a container that has none to build images. dind needs a privileged
+# runner: fine on GitLab shared runners (a throwaway machine per job), to
+# review before we use our own runner.
+.build:
+  stage: build
+  needs: []   # starts at once, next to lint and tests
+  image: docker:29
+  services:
+    - docker:29-dind
+  variables:
+    DOCKER_TLS_CERTDIR: /certs   # the job and the engine talk over TLS
+  before_script:
+    # Registry login given by GitLab for this job only: no secret stored.
+    # --password-stdin keeps the password out of the command line.
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    # Each application is built from its own folder, with its own
+    # Dockerfile: the same command as on a laptop (see the README).
+    # The image is tagged with the short commit SHA, never "latest", so the
+    # tag always tells which code is inside.
+    - docker build -t "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA" "$APP"
+    - docker push "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA"
+
+build-front:
+  extends: .build
+  variables:
+    APP: front
+
+build-back:
+  extends: .build
+  variables:
+    APP: back
+
+
+# ---------------------------------------------------------------------------
+# 7. Code analysis: SonarQube
 # ---------------------------------------------------------------------------
 # SonarQube Cloud, a code quality service, reads the code and the test
 # coverage, then gives a pass or fail verdict: the quality gate.
@@ -192,51 +258,7 @@ sonar:
 
 
 # ---------------------------------------------------------------------------
-# 6. Images
-# ---------------------------------------------------------------------------
-# Every push builds the front and back images once and stores them in the
-# GitLab registry. Everything after uses these exact images: Trivy scans
-# them, the release adds a version number without building them again. So
-# the image the Ops team runs is the image that was checked.
-
-# A common part for the two build jobs is Docker-in-Docker (dind). It is a
-# Docker engine started next to the job, as a service, because the job runs
-# in a container that has none to build images. dind needs a privileged
-# runner: fine on GitLab shared runners (a throwaway machine per job), to
-# review before we use our own runner.
-.build:
-  stage: build
-  needs: []   # starts at once, next to lint and tests
-  image: docker:29
-  services:
-    - docker:29-dind
-  variables:
-    DOCKER_TLS_CERTDIR: /certs   # the job and the engine talk over TLS
-  before_script:
-    # Registry login given by GitLab for this job only: no secret stored.
-    # --password-stdin keeps the password out of the command line.
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-  script:
-    # Each application is built from its own folder, with its own
-    # Dockerfile: the same command as on a laptop (see the README).
-    # The image is tagged with the short commit SHA, never "latest", so the
-    # tag always tells which code is inside.
-    - docker build -t "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA" "$APP"
-    - docker push "$CI_REGISTRY_IMAGE/$APP:$CI_COMMIT_SHORT_SHA"
-
-build-front:
-  extends: .build
-  variables:
-    APP: front
-
-build-back:
-  extends: .build
-  variables:
-    APP: back
-
-
-# ---------------------------------------------------------------------------
-# 7. Security scans: Trivy
+# 8. Security scans: Trivy
 # ---------------------------------------------------------------------------
 # Trivy lists what is installed (system packages, Java libraries...) and
 # compares it to a database of known vulnerabilities (CVE), downloaded fresh
@@ -301,28 +323,6 @@ scan-deps-front:
   script:
     - trivy fs --scanners vuln --ignorefile /dev/null --format template --template "@/contrib/gitlab-codequality.tpl" --output trivy-codequality.json front/
     - trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 front/
-
-
-# ---------------------------------------------------------------------------
-# 8. Secrets: Gitleaks
-# ---------------------------------------------------------------------------
-# Gitleaks looks for hardcoded passwords, tokens and keys in every commit of
-# the history: a secret deleted later can still be read in an old commit.
-# Any finding fails the job: revoke the secret first, then remove it. An
-# accepted false positive goes in .gitleaksignore, with a reason.
-#
-# We use it instead of the GitLab secret detection: in the free plan it is
-# non blocking.
-detect-secrets:
-  stage: test
-  image:
-    name: ghcr.io/gitleaks/gitleaks:v8.30.1
-    entrypoint: [""]   # let GitLab run our script instead of the image's command
-  variables:
-    GIT_DEPTH: "0"   # full Git history, not only the last commits
-  script:
-    # --redact: the log shows where a secret is, never its value
-    - gitleaks git --redact --verbose .
 
 
 # ---------------------------------------------------------------------------
