@@ -20,9 +20,31 @@
 # yet: the caddy:2-alpine tag will pick up the next release by itself.
 
 # golang.org/x/net v0.60.0: denial of service (fixed in v0.62.0)
-CVE-2026-78661 exp:2027-01-09
+CVE-2026-78661 exp:2027-01-31
 
 # github.com/klauspost/compress v1.20.1: denial of service with crafted zstd
 # input (fixed in v1.20.2). Found on 2026-12-11 with no code change: the
 # vulnerability database had been updated.
-CVE-2026-116591 exp:2027-01-09
+CVE-2026-116591 exp:2027-01-31
+
+
+# ---------------------------------------------------------------------------
+# Both images: the Go standard library inside Caddy (front) and Pebble (back)
+# ---------------------------------------------------------------------------
+# Found on 2026-12-17 with no code change. Go fixed them in 1.27.5
+# (2026-12-08), but neither Caddy (2.11.9) nor Pebble (1.33.4) has a release
+# built with it yet. Pebble is a service manager shipped in the Ubuntu base
+# image of the back: the application does not use it.
+
+# stdlib and golang.org/x/net: Unicode host name conversion without size limit
+CVE-2026-97044 exp:2027-01-31
+# stdlib and golang.org/x/net: a backend sending a huge number of trailers
+CVE-2026-97047 exp:2027-01-31
+# stdlib: crafted Content-Type or Content-Disposition header
+CVE-2026-97048 exp:2027-01-31
+# stdlib: crafted Content-Disposition header
+CVE-2026-97049 exp:2027-01-31
+# stdlib: ReportErrorsWithLegacySemantics option
+CVE-2026-97050 exp:2027-01-31
+# stdlib: an HTTPS proxy could observe the content
+CVE-2026-97053 exp:2027-01-31
