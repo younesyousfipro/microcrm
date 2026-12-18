@@ -152,16 +152,23 @@ commentés. Il répond à une question : **ce code peut-il être livré ?** Si o
 Un nouveau push annule le pipeline encore en cours sur la même branche : seul le dernier
 code compte.
 
+**Où tournent les jobs** : sur le runner d'Orion (VM Azure `orion-np-runner-vm`, tag
+`orion-np-runner`), sauf les deux builds, qui tournent sur les runners partagés de GitLab.
+Un build a besoin d'un moteur Docker root : il tourne sur une machine jetée après le job,
+jamais sur la VM qui porte les accès à l'infra (`docs/decisions.md`, « Runner GitLab »).
+**VM éteinte = jobs en attente** (*pending*) : la démarrer avant de pousser.
+
 ### 5.2 Les étapes
 
-Chaque job n'attend que ce dont il a besoin : le lint, les tests et le build démarrent
-ensemble, et un seul passage montre tous les problèmes. La release, elle, attend que
-**tout** soit vert.
+Chaque job n'attend que ce dont il a besoin : le lint et les tests démarrent ensemble,
+et un seul passage montre tous les problèmes. Seule exception : chaque build attend les
+tests de son application, parce que les builds sont les seuls jobs qui consomment le
+quota. La release, elle, attend que **tout** soit vert.
 
 ```mermaid
 flowchart LR
   push["Push ou merge request"] --> test["test : lint, tests, dependances, secrets"]
-  push --> build["build : une image front, une image back"]
+  test --> build["build : une image front, une image back"]
   test --> sonar["scan : quality gate SonarQube"]
   build --> trivy["scan : Trivy sur les images"]
   sonar --> rel["release, sur main : version, notes, etiquettes"]
@@ -180,7 +187,7 @@ flowchart LR
 | test | `test-back` | tests Spring Boot, rapport de tests et couverture | un test échoue |
 | test | `scan-deps-front` | cherche les failles connues des dépendances npm de production | faille HIGH ou CRITICAL corrigeable |
 | test | `detect-secrets` | cherche mots de passe, jetons et clés dans **tout l'historique** git (Gitleaks) | un secret trouvé |
-| build | `build-front`, `build-back` | construit l'image, la pousse au registre GitLab, étiquetée par le SHA court du commit | le build échoue |
+| build | `build-front`, `build-back` | après les tests de son application : construit l'image, la pousse au registre GitLab, étiquetée par le SHA court du commit | le build échoue |
 | scan | `sonar` | analyse le code et la couverture (SonarQube Cloud), attend la quality gate | gate rouge |
 | scan | `scan-image-front`, `scan-image-back` | cherche les failles connues dans l'image du registre (Trivy) | faille HIGH ou CRITICAL corrigeable, système en fin de vie |
 | release | `release` | sur `main` : calcule la version, pose le tag `vX.Y.Z`, crée la release GitLab | — |
@@ -228,8 +235,9 @@ identifiants que GitLab crée pour chaque job et qui disparaissent avec lui.
 
 ### 5.5 Modifier le pipeline
 
-Le quota des runners partagés est limité (400 minutes par mois) : **tout ce qui se vérifie
-en local l'est avant de pousser**. Les mêmes outils, aux mêmes versions que le pipeline,
+Le quota des runners partagés est limité (400 minutes par mois), et la VM du runner
+coûte tant qu'elle est allumée : **tout ce qui se vérifie en local l'est avant de
+pousser**. Les mêmes outils, aux mêmes versions que le pipeline,
 depuis la racine du dépôt :
 
 ```shell
