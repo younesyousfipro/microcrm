@@ -25,10 +25,15 @@ workflow:
 # 2. Settings shared by every job
 # ---------------------------------------------------------------------------
 
-# A new push cancels the pipeline still running on the same branch:
-# only the latest code matters, and it saves our 400 minutes per month.
 default:
+  # A new push cancels the pipeline still running on the same branch:
+  # only the latest code matters, and it saves our 400 minutes per month.
   interruptible: true
+  # Jobs run on Orion's own runner (an Azure VM) instead of GitLab shared
+  # runners, which use our monthly minutes. Exception: the image builds
+  # (see "6. Images"). The VM must be started first, or jobs wait in
+  # "pending".
+  tags: [orion-np-runner]
 
 stages:
   - test     # lint, unit tests, front dependency scan, secret detection
@@ -62,10 +67,6 @@ lint-dockerfile:
 lint-scripts:
   stage: test
   image: koalaman/shellcheck-alpine:v0.12.0
-  # Runs on Orion's own runner (Azure VM) instead of GitLab shared runners,
-  # which use our monthly minutes. The VM must be started first, or the job
-  # waits in "pending".
-  tags: [orion-np-runner]
   script:
     - shellcheck scripts/*.sh
 
@@ -175,12 +176,16 @@ detect-secrets:
 
 # A common part for the two build jobs is Docker-in-Docker (dind). It is a
 # Docker engine started next to the job, as a service, because the job runs
-# in a container that has none to build images. dind needs a privileged
-# runner: fine on GitLab shared runners (a throwaway machine per job), to
-# review before we use our own runner.
+# in a container that has none to build images.
+#
+# dind needs a privileged runner, which gives the job root on the machine.
+# So the builds stay on GitLab shared runners, a throwaway machine per job,
+# and never run on Orion's runner: that VM also runs the infrastructure jobs
+# and must stay clean. See decisions.md, "Runner".
 .build:
   stage: build
   needs: []   # starts at once, next to lint and tests
+  tags: []    # drops the default tag: any GitLab shared runner can take it
   image: docker:29
   services:
     - docker:29-dind
