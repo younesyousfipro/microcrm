@@ -1,0 +1,19 @@
+# Docs:
+#   handle          https://caddyserver.com/docs/caddyfile/directives/handle
+#   reverse_proxy   https://caddyserver.com/docs/caddyfile/directives/reverse_proxy
+
+# Plays the role of the Azure gateway on a laptop: one address for the whole
+# application, and the path of the request says who answers. Used by
+# compose.yaml only, never deployed.
+:8080 {
+	# The API. The path is sent as it is: the back expects /api too.
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy back:8080
+	}
+
+	# Everything else: the pages
+	handle {
+		reverse_proxy front:8080
+	}
+}

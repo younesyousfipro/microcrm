@@ -56,8 +56,8 @@ USER app
 EXPOSE 8080
 
 # Docker marks the container "unhealthy" when the API stops answering.
-# wget comes with the base image; "/" is the index of the API (Spring Data REST).
+# wget comes with the base image; "/api" is the index of the API (Spring Data REST).
 HEALTHCHECK --interval=30s --timeout=3s --start-period=30s \
-    CMD wget -q -O /dev/null http://localhost:8080/ || exit 1
+    CMD wget -q -O /dev/null http://localhost:8080/api || exit 1
 
 ENTRYPOINT ["java", "-jar", "app.jar"]
