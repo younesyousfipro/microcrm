@@ -1,5 +1,6 @@
 # Docs:
 #   Deployment   https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+#   Probes       https://kubernetes.io/docs/concepts/workloads/pods/probes/
 
 # Keeps the front (Angular pages served by Caddy) running.
 apiVersion: apps/v1
@@ -9,6 +10,13 @@ metadata:
 spec:
   # The front keeps no data: any pod can answer, so it can run several copies
   replicas: {{ .Values.front.replicas }}
+  # Update without interruption: starts the new pod first, and only stops the old
+  # one when the new one is ready
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1        # one extra pod during the update
+      maxUnavailable: 0  # never fewer pods than asked
   # The pods this Deployment manages: those carrying this label
   selector:
     matchLabels:
@@ -24,3 +32,22 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+          # No startup probe: Caddy answers in less than a second.
+          # Is the front ready to answer? After 3 failures (15 s) the pod stops
+          # receiving traffic, until it answers again.
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Is the front stuck? After 6 failures (1 minute) Kubernetes restarts
+          # the container.
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6

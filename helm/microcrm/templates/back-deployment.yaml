@@ -1,5 +1,6 @@
 # Docs:
 #   Deployment   https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+#   Probes       https://kubernetes.io/docs/concepts/workloads/pods/probes/
 
 # Keeps the API (Spring Boot) running: starts its pod, replaces it if it dies.
 apiVersion: apps/v1
@@ -10,6 +11,13 @@ spec:
   # Always one pod: the database lives in its memory, so two pods would answer
   # with different data.
   replicas: 1
+  # Update without interruption: starts the new pod first, and only stops the old
+  # one when the new one is ready
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1        # one extra pod during the update
+      maxUnavailable: 0  # never fewer pods than asked
   # The pods this Deployment manages: those carrying this label
   selector:
     matchLabels:
@@ -25,3 +33,30 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+          # Gives Spring Boot up to 2 minutes to start (24 tries x 5 s; about 7 s
+          # measured on a laptop). The two probes below wait for this one.
+          startupProbe:
+            httpGet:
+              path: /api
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          # Is the API ready to answer? After 3 failures (15 s) the pod stops
+          # receiving traffic, until it answers again.
+          readinessProbe:
+            httpGet:
+              path: /api
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Is the API stuck? After 6 failures (1 minute) Kubernetes restarts the
+          # container. Slower than the readiness probe on purpose: a restart
+          # erases the data, which live in memory.
+          livenessProbe:
+            httpGet:
+              path: /api
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
