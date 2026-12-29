@@ -1,0 +1,6 @@
+# Values of the staging environment, added to values.yaml.
+
+front:
+  # Number of copies of the front: two, so that losing one does not stop the
+  # application
+  replicas: 2

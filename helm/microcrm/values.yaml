@@ -1,7 +1,8 @@
 # Docs:
 #   Values   https://helm.sh/docs/chart_best_practices/values/
 
-# Values shared by every environment.
+# Values shared by every environment. What differs from one environment to the
+# other is in values-dev.yaml and values-staging.yaml.
 
 image:
   # Where the pipeline pushes the images. The registry is public: no password.
@@ -9,7 +10,3 @@ image:
   # Version to deploy, the same for the front and the back. Empty on purpose:
   # the command that deploys gives it (--set image.tag=1.1.0).
   tag: ""
-
-front:
-  # Number of copies of the front
-  replicas: 1
