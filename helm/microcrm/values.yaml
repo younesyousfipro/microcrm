@@ -9,3 +9,7 @@ image:
   # Version to deploy, the same for the front and the back. Empty on purpose:
   # the command that deploys gives it (--set image.tag=1.1.0).
   tag: ""
+
+front:
+  # Number of copies of the front
+  replicas: 1

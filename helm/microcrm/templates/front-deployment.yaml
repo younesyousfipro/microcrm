@@ -1,0 +1,26 @@
+# Docs:
+#   Deployment   https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+
+# Keeps the front (Angular pages served by Caddy) running.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: front
+spec:
+  # The front keeps no data: any pod can answer, so it can run several copies
+  replicas: {{ .Values.front.replicas }}
+  # The pods this Deployment manages: those carrying this label
+  selector:
+    matchLabels:
+      app: front
+  template:
+    metadata:
+      labels:
+        app: front
+    spec:
+      containers:
+        - name: front
+          image: "{{ .Values.image.registry }}/front:{{ required "image.tag is missing: give the version to deploy, for example --set image.tag=1.1.0" .Values.image.tag }}"
+          ports:
+            - name: http
+              containerPort: 8080
