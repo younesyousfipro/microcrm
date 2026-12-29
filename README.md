@@ -29,7 +29,8 @@ l'application et tout ce qui les contrôle et les livre.
 |---|---|
 | `back/` | API REST en Java Spring Boot 4, son `Dockerfile` |
 | `front/` | interface en Angular 22, servie par Caddy, son `Dockerfile` |
-| `compose.yaml` | lance le front et le back ensemble sur un poste |
+| `compose.yaml` | lance toute l'application sur un poste, derrière une seule adresse |
+| `misc/local-gateway/` | configuration de la gateway locale utilisée par `compose.yaml` |
 | `scripts/run-tests.sh` | lance les tests du front ou du back, avec la couverture |
 | `scripts/smoke-test.sh` | vérifie qu'une application lancée répond : page du front, lecture et écriture par l'API |
 | `.gitlab-ci.yml` | le pipeline CI/CD |
@@ -49,7 +50,10 @@ docker compose up --build
 ```
 
 - l'application est disponible sur http://localhost:8081 ;
-- l'API est disponible sur http://localhost:8080.
+- l'API est disponible sur http://localhost:8081/api.
+
+Une seule adresse, comme sur Azure : le conteneur `gateway` reçoit toutes les requêtes,
+envoie `/api` au back et le reste au front.
 
 Pour vérifier qu'elle répond : `scripts/smoke-test.sh` (section 7).
 
@@ -65,7 +69,7 @@ cd back
 java -jar build/libs/microcrm-0.0.1-SNAPSHOT.jar
 ```
 
-L'API répond sur http://localhost:8080.
+L'API répond sur http://localhost:8080/api.
 
 **Front** (prérequis : [Node.js 24](https://nodejs.org/), npm 10 ou plus) :
 
@@ -77,9 +81,9 @@ npx @angular/cli serve
 
 L'application répond sur http://localhost:4200.
 
-**Limite connue** : le front appelle l'API à l'adresse écrite dans
-`front/src/app/config.ts` (`http://localhost:8080`). Cela fonctionne sur un poste de
-travail, pas ailleurs. Correction prévue avec le déploiement sur Kubernetes.
+Le front appelle l'API sur `/api`, à l'adresse de la page ouverte. `front/proxy.conf.json`
+demande au serveur d'Angular d'envoyer ces requêtes au back lancé juste avant, sur le port
+8080 : il faut donc que les deux tournent.
 
 ## 3. Tests
 
@@ -113,7 +117,8 @@ docker build -t microcrm-back back/
 docker run --rm -p 8080:8080 microcrm-back
 ```
 
-(Le front de la même façon, depuis `front/`, avec `-p 8081:8080`.)
+(Le front de la même façon, depuis `front/`, avec `-p 8081:8080`. Seul, il affiche les pages
+sans données : c'est la gateway qui le relie à l'API.)
 
 ### Du poste de travail à Kubernetes
 
@@ -131,7 +136,7 @@ Chaque rôle de compose a son équivalent dans Kubernetes :
 |---|---|---|
 | construire les images | `build:` | le pipeline (`build-front`, `build-back`) |
 | se trouver par son nom | le réseau créé par compose | un *Service* et le DNS du cluster |
-| ouvrir vers l'extérieur | `ports:` | la gateway |
+| ouvrir vers l'extérieur, une seule adresse | le conteneur `gateway` | la gateway Azure |
 | attendre qu'un service soit prêt | `depends_on` et `HEALTHCHECK` | les *probes* (readiness, liveness) |
 | limiter qui parle à qui | rien par défaut | une *NetworkPolicy* |
 
@@ -339,7 +344,7 @@ Le script est vérifié par ShellCheck à chaque pipeline (job `lint-scripts`).
 |---|---|
 | **But** | vérifier qu'une application **lancée** répond, comme le ferait une personne en cliquant : les tests unitaires vérifient le code morceau par morceau, celui-ci vérifie l'ensemble une fois démarré. Lancé avant et après une montée de version, puis après chaque déploiement |
 | **Usage** | `scripts/smoke-test.sh`, une fois l'application démarrée (`docker compose up --build`) |
-| **Paramètres** | variables d'environnement, toutes facultatives : `API_URL` (défaut `http://localhost:8080`), `FRONT_URL` (défaut `http://localhost:8081`), `WAIT_SECONDS` (attente du démarrage, défaut 90) |
+| **Paramètres** | variables d'environnement, toutes facultatives : `API_URL` (défaut `http://localhost:8081/api`), `FRONT_URL` (défaut `http://localhost:8081`), `WAIT_SECONDS` (attente du démarrage, défaut 90) |
 | **Prérequis** | `curl` |
 | **Sortie** | une ligne `ok` par vérification, puis `Smoke test passed.` ; sinon `FAIL:` et la vérification en cause |
 | **Codes de sortie** | `0` tout répond ; `1` une vérification a échoué ; `2` le script n'a pas pu tourner (outil absent, application qui ne démarre pas) |
@@ -371,7 +376,10 @@ Le script est vérifié par ShellCheck à chaque pipeline (job `lint-scripts`).
    `feat` `fix` `build` `docs` `ci` `test` `chore` `refactor` ; scope `front` ou `back` si
    utile. Le message décide de la version (section 6.1) : un `fix:` mal nommé `chore:` ne
    sera jamais livré.
-3. **Vérifier en local** ce qui peut l'être (section 5.5), puis pousser.
+3. **Vérifier en local** ce qui peut l'être (section 5.5), puis pousser avec
+   `git push -o ci.skip` : ouvrir la merge request lance le pipeline, inutile d'en payer un
+   second. Seulement **avant** de l'ouvrir : ensuite, un dernier commit sans pipeline la
+   bloquerait. Jamais sur `main`.
 4. **Ouvrir une merge request vers `main`.** Elle n'est fusionnable que si son pipeline
    est vert : tests, quality gate SonarQube (couverture d'au moins 80 % sur le code
    nouveau), aucune faille grave corrigeable, aucun secret.
