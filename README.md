@@ -17,7 +17,7 @@ démonstration fournie par OpenClassrooms, elle sert de support à la chaîne CI
 | lancer l'application sur mon poste | [2. Lancer en local](#2-lancer-lapplication-en-local) |
 | lancer les tests | [3. Tests](#3-tests) |
 | comprendre ce que fait le pipeline | [5. Pipeline CI/CD](#5-pipeline-cicd) |
-| récupérer une version, revenir en arrière | [6. Versions et déploiement](#6-versions-et-déploiement) |
+| récupérer une version, la déployer, revenir en arrière | [6. Versions et déploiement](#6-versions-et-déploiement) |
 | proposer une modification | [8. Contribuer](#8-contribuer) |
 
 ## 1. Organisation du dépôt
@@ -30,6 +30,7 @@ l'application et tout ce qui les contrôle et les livre.
 | `back/` | API REST en Java Spring Boot 4, son `Dockerfile` |
 | `front/` | interface en Angular 22, servie par Caddy, son `Dockerfile` |
 | `compose.yaml` | lance toute l'application sur un poste, derrière une seule adresse |
+| `helm/microcrm/` | le chart Helm : décrit l'application pour Kubernetes, avec un fichier de valeurs par environnement |
 | `misc/local-gateway/` | configuration de la gateway locale utilisée par `compose.yaml` |
 | `scripts/run-tests.sh` | lance les tests du front ou du back, avec la couverture |
 | `scripts/smoke-test.sh` | vérifie qu'une application lancée répond : page du front, lecture et écriture par l'API |
@@ -125,7 +126,7 @@ sans données : c'est la gateway qui le relie à l'API.)
 `docker compose` est l'outil du poste de travail : il pilote une seule machine. Dans le
 pipeline, les images sont construites par les jobs `build-front` et `build-back`, puis
 poussées au registre GitLab. Dans les environnements, c'est Kubernetes qui les lance, décrit
-par des charts Helm (à venir).
+par un chart Helm ([section 6.4](#64-déploiement-dans-un-environnement)).
 
 Les mêmes `Dockerfile` servent partout : ce qui tourne sur votre poste est construit
 exactement comme ce que la CI contrôle.
@@ -188,6 +189,7 @@ flowchart LR
 |---|---|---|---|
 | test | `lint-dockerfile` | relit les `Dockerfile` avec Trivy | une seule alerte |
 | test | `lint-scripts` | relit les scripts Bash avec ShellCheck | une seule alerte |
+| test | `lint-chart` | vérifie le chart Helm avec les valeurs de `dev` puis de `staging` : valeurs manquantes (`helm lint`), réglages inconnus de Kubernetes (kubeconform) | une seule erreur |
 | test | `test-front` | tests Angular, rapport de tests et couverture | un test échoue |
 | test | `test-back` | tests Spring Boot, rapport de tests et couverture | un test échoue |
 | test | `scan-deps-front` | cherche les failles connues des dépendances npm de production | faille HIGH ou CRITICAL corrigeable |
@@ -254,6 +256,10 @@ docker run --rm -v "$PWD:/src" -w /src aquasec/trivy:0.77.0 \
 docker run --rm -v "$PWD:/src" -w /src koalaman/shellcheck-alpine:v0.12.0 \
   sh -c 'shellcheck scripts/*.sh'
 
+# Chart Helm (helm installe sur le poste) ; idem avec values-staging.yaml.
+# kubeconform, qui controle le resultat, ne tourne que dans le pipeline.
+helm lint helm/microcrm --strict -f helm/microcrm/values-dev.yaml --set image.tag=lint
+
 # Secrets dans l'historique
 docker run --rm -v "$PWD:/src:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 \
   git --redact --verbose /src
@@ -310,8 +316,59 @@ ni tag ni release.
 
 ### 6.4 Déploiement dans un environnement
 
-À venir : déploiement sur Kubernetes par charts Helm (staging automatique depuis `main`,
-production par un job manuel). Cette section sera complétée à ce moment-là.
+Kubernetes lance l'application, décrite par un seul chart Helm, `helm/microcrm/`. Le front
+et le back sont déployés ensemble, dans la même version. `dev` et `staging` sont deux
+namespaces du même cluster ; ce qui les distingue tient dans leur fichier de valeurs.
+
+| | `dev` | `staging` |
+|---|---|---|
+| Fichier | `values-dev.yaml` | `values-staging.yaml` |
+| Copies du front | 1 | 2 à 4, selon la charge |
+| Copies du back | 1 | 1 : ses données sont dans sa mémoire |
+
+**Ce que le chart garantit**
+
+| Question | Réponse |
+|---|---|
+| Une nouvelle version démarre mal ? | l'ancienne reste en service tant que la nouvelle ne répond pas |
+| Un Pod tombe ? | Kubernetes le recrée ; le back revient avec ses données de départ |
+| Un Pod consomme trop de mémoire ? | il est relancé, les autres gardent leur part |
+| Un Pod est piraté ? | aucun droit système, application non modifiable |
+| `dev` appelle `staging` ? | refusé : un Pod n'accepte que son namespace et la gateway |
+
+**Essayer le chart sur son poste** (prérequis : Docker, [Minikube](https://minikube.sigs.k8s.io/),
+Helm 4, `kubectl`) :
+
+```shell
+# Un cluster local. Cilium applique les regles reseau, comme sur Azure.
+minikube start -p microcrm --kubernetes-version=v1.36.4 --cni=cilium --cpus=4 --memory=5g
+minikube addons enable metrics-server -p microcrm      # mesure le CPU, pour le nombre de copies
+
+# Deployer la 1.1.0 dans dev. Si elle ne demarre pas, Helm revient en arriere.
+helm --kube-context microcrm upgrade --install microcrm helm/microcrm \
+  -n microcrm-dev --create-namespace \
+  -f helm/microcrm/values-dev.yaml --set image.tag=1.1.0 \
+  --rollback-on-failure --timeout 2m
+
+# Ouvrir un acces a l'API et au front (chacun occupe un terminal)
+kubectl --context microcrm -n microcrm-dev port-forward svc/back 8080:80
+kubectl --context microcrm -n microcrm-dev port-forward svc/front 8081:80
+
+# Verifier que tout repond
+API_URL=http://localhost:8080/api scripts/smoke-test.sh
+
+# Tout supprimer
+minikube delete -p microcrm
+```
+
+La version (`image.tag`) est obligatoire : sans elle, Helm refuse de déployer. Le cluster est
+nommé dans chaque commande pour ne jamais viser celui d'Azure par erreur.
+
+**Revenir en arrière** : `helm --kube-context microcrm -n microcrm-dev rollback microcrm` remet la
+version déployée juste avant.
+
+À venir : le déploiement par le pipeline sur Azure, automatique dans `dev`, par un job
+manuel dans `staging`.
 
 ## 7. Scripts
 
@@ -366,7 +423,7 @@ Le script est vérifié par ShellCheck à chaque pipeline (job `lint-scripts`).
 | notification des résultats | fonction native de GitLab (section 5.3) : aucun code ni secret à maintenir |
 | versions et étiquettes d'images | semantic-release et `crane`, dans le pipeline (section 6.1) |
 | sauvegarde | rien à sauvegarder aujourd'hui : la base HyperSQL est en mémoire, effacée à chaque redémarrage. Le script viendra avec les premières données persistantes |
-| déploiement | à venir avec Kubernetes (section 6.4) |
+| déploiement | Helm (section 6.4) ; lancé à la main aujourd'hui, bientôt par le pipeline |
 
 ## 8. Contribuer
 

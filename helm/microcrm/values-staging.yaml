@@ -1,0 +1,7 @@
+# Values of the staging environment, added to values.yaml.
+
+front:
+  # Copies of the front: at least two, so that losing one does not stop the
+  # application; up to four when many people use it
+  minReplicas: 2
+  maxReplicas: 4

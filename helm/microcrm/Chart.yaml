@@ -1,0 +1,12 @@
+# Docs:
+#   Charts   https://helm.sh/docs/topics/charts/
+
+# One chart for the front and the back: they share the same repository and the
+# same version number, so they are deployed and rolled back together.
+apiVersion: v2
+name: microcrm
+description: MicroCRM, a small CRM (Angular front end and Spring Boot API)
+type: application
+# Version of the chart itself, not of the application: raise it when the
+# templates or the values change.
+version: 0.1.0

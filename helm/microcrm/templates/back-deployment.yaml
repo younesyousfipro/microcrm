@@ -1,0 +1,98 @@
+# Docs:
+#   Deployment   https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+#   Probes       https://kubernetes.io/docs/concepts/workloads/pods/probes/
+#   Resources    https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+#   Security     https://kubernetes.io/docs/concepts/security/pod-security-standards/
+
+# Keeps the API (Spring Boot) running: starts its pod, replaces it if it dies.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: back
+spec:
+  # Always one pod: the database lives in its memory, so two pods would answer
+  # with different data.
+  replicas: 1
+  # Update without interruption: starts the new pod first, and only stops the old
+  # one when the new one is ready
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1        # one extra pod during the update
+      maxUnavailable: 0  # never fewer pods than asked
+  # The pods this Deployment manages: those carrying this label
+  selector:
+    matchLabels:
+      app: back
+  template:
+    metadata:
+      labels:
+        app: back
+    spec:
+      # Kubernetes gives every pod a token to call its API. The back never calls it:
+      # without the token, someone who takes control of the pod cannot use it either.
+      automountServiceAccountToken: false
+      # Runs as the user "app" of the image, never as root. Kubernetes only checks
+      # numbers, not names: 999 is the number of "app" in back/Dockerfile.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        # Blocks the calls to the Linux kernel that an application does not need
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: back
+          image: "{{ .Values.image.registry }}/back:{{ required "image.tag is missing: give the version to deploy, for example --set image.tag=1.1.0" .Values.image.tag }}"
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            # Removes every special right of Linux, and forbids getting any back
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            # Makes the disk read-only, so that nobody can add or change a program.
+            # Only the folder below (volumeMounts) can still be written.
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          # CPU and memory: share reserved and ceiling, set in values.yaml
+          resources:
+            requests:
+              cpu: {{ .Values.back.resources.requests.cpu }}
+              memory: {{ .Values.back.resources.requests.memory }}
+            limits:
+              memory: {{ .Values.back.resources.limits.memory }}
+          # Gives Spring Boot up to 2 minutes to start (24 tries x 5 s; about 7 s
+          # measured on a laptop). The two probes below wait for this one.
+          startupProbe:
+            httpGet:
+              path: /api
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          # Is the API ready to answer? After 3 failures (15 s) the pod stops
+          # receiving traffic, until it answers again.
+          readinessProbe:
+            httpGet:
+              path: /api
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Is the API stuck? After 6 failures (1 minute) Kubernetes restarts the
+          # container. Slower than the readiness probe on purpose: a restart
+          # erases the data, which live in memory.
+          livenessProbe:
+            httpGet:
+              path: /api
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+      # Empty folder, deleted with the pod: Tomcat, the web server inside Spring
+      # Boot, needs /tmp to start
+      volumes:
+        - name: tmp
+          emptyDir: {}

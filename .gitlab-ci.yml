@@ -70,6 +70,32 @@ lint-scripts:
   script:
     - shellcheck scripts/*.sh
 
+# Checks the Helm chart before it reaches a cluster, with the values of dev,
+# then of staging:
+# - helm lint finds a value that is missing or misspelled in the chart
+# - kubeconform compares the result with the settings Kubernetes knows. It
+#   finds a misspelled setting (runAsNonRot), which helm lint lets through.
+lint-chart:
+  stage: test
+  image:
+    name: alpine/helm:4.3.1
+    entrypoint: [""]   # let GitLab run our script instead of the image's command
+  variables:
+    KUBECONFORM_URL: https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+    KUBERNETES_VERSION: "1.36.0"   # the version of the AKS cluster
+    # The chart refuses to work without a version; this one is never deployed
+    IMAGE_TAG: lint
+  before_script:
+    - wget -q -O kubeconform.tar.gz "$KUBECONFORM_URL"
+    - tar -xzf kubeconform.tar.gz -C /usr/local/bin kubeconform
+  script:
+    - helm lint helm/microcrm --strict -f helm/microcrm/values-dev.yaml --set image.tag="$IMAGE_TAG"
+    - helm template microcrm helm/microcrm -f helm/microcrm/values-dev.yaml --set image.tag="$IMAGE_TAG" > dev.yaml
+    - kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" dev.yaml
+    - helm lint helm/microcrm --strict -f helm/microcrm/values-staging.yaml --set image.tag="$IMAGE_TAG"
+    - helm template microcrm helm/microcrm -f helm/microcrm/values-staging.yaml --set image.tag="$IMAGE_TAG" > staging.yaml
+    - kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" staging.yaml
+
 
 # ---------------------------------------------------------------------------
 # 4. Tests

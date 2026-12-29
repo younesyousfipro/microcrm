@@ -1,0 +1,28 @@
+# Docs:
+#   HorizontalPodAutoscaler   https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/
+
+# Adds copies of the front when it works too much, removes them when it calms
+# down. The back has none: its data live in the memory of its only pod.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: front
+spec:
+  # What it adjusts: the number of pods of the front Deployment
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: front
+  # Set per environment, in values-dev.yaml and values-staging.yaml
+  minReplicas: {{ .Values.front.minReplicas }}
+  maxReplicas: {{ .Values.front.maxReplicas }}
+  metrics:
+    # Aims at 70 % of the CPU reserved for each pod (requests.cpu in
+    # values.yaml), on average: above, it adds pods; below, it removes some,
+    # after 5 quiet minutes.
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

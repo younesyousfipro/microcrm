@@ -1,0 +1,16 @@
+# Docs:
+#   Service   https://kubernetes.io/docs/concepts/services-networking/service/
+
+# Stable address of the API: pods come and go, "back" stays.
+apiVersion: v1
+kind: Service
+metadata:
+  name: back
+spec:
+  # Sends the traffic to the pods carrying this label
+  selector:
+    app: back
+  ports:
+    - name: http
+      port: 80          # port of the Service
+      targetPort: http  # port of the container, named in the Deployment

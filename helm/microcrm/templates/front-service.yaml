@@ -1,0 +1,16 @@
+# Docs:
+#   Service   https://kubernetes.io/docs/concepts/services-networking/service/
+
+# Stable address of the front, shared by all its pods.
+apiVersion: v1
+kind: Service
+metadata:
+  name: front
+spec:
+  # Sends the traffic to the pods carrying this label
+  selector:
+    app: front
+  ports:
+    - name: http
+      port: 80          # port of the Service
+      targetPort: http  # port of the container, named in the Deployment
