@@ -12,6 +12,11 @@ image:
   # the command that deploys gives it (--set image.tag=1.1.0).
   tag: ""
 
+gateway:
+  # Network of the gateway, the only one allowed to call the pods from outside
+  # the cluster (subnet "appgw" in platform-infra/platform/network.tf)
+  subnet: 10.14.0.0/24
+
 # CPU and memory of each pod:
 # - requests: share reserved for the pod, whatever the others do
 # - limits: ceiling; a pod that goes over its memory limit is killed and restarted
