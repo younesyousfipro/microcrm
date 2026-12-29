@@ -2,6 +2,7 @@
 #   Deployment   https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
 #   Probes       https://kubernetes.io/docs/concepts/workloads/pods/probes/
 #   Resources    https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+#   Security     https://kubernetes.io/docs/concepts/security/pod-security-standards/
 
 # Keeps the front (Angular pages served by Caddy) running.
 apiVersion: apps/v1
@@ -27,12 +28,36 @@ spec:
       labels:
         app: front
     spec:
+      # Kubernetes gives every pod a token to call its API. The front never calls it:
+      # without the token, someone who takes control of the pod cannot use it either.
+      automountServiceAccountToken: false
+      # Runs as the user "app" of the image, never as root. Kubernetes only checks
+      # numbers, not names: 101 is the number of "app" in front/Dockerfile.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        # Blocks the calls to the Linux kernel that an application does not need
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: front
           image: "{{ .Values.image.registry }}/front:{{ required "image.tag is missing: give the version to deploy, for example --set image.tag=1.1.0" .Values.image.tag }}"
           ports:
             - name: http
               containerPort: 8080
+          securityContext:
+            # Removes every special right of Linux, and forbids getting any back
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            # Makes the disk read-only, so that nobody can add or change a program.
+            # Only the folders below (volumeMounts) can still be written.
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: caddy-config
+              mountPath: /config
+            - name: caddy-data
+              mountPath: /data
           # CPU and memory: share reserved and ceiling, set in values.yaml
           resources:
             requests:
@@ -59,3 +84,10 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 6
+      # Empty folders, deleted with the pod: Caddy writes its state there, and
+      # logs errors at every start without them
+      volumes:
+        - name: caddy-config
+          emptyDir: {}
+        - name: caddy-data
+          emptyDir: {}

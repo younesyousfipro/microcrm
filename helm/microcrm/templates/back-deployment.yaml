@@ -2,6 +2,7 @@
 #   Deployment   https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
 #   Probes       https://kubernetes.io/docs/concepts/workloads/pods/probes/
 #   Resources    https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+#   Security     https://kubernetes.io/docs/concepts/security/pod-security-standards/
 
 # Keeps the API (Spring Boot) running: starts its pod, replaces it if it dies.
 apiVersion: apps/v1
@@ -28,12 +29,34 @@ spec:
       labels:
         app: back
     spec:
+      # Kubernetes gives every pod a token to call its API. The back never calls it:
+      # without the token, someone who takes control of the pod cannot use it either.
+      automountServiceAccountToken: false
+      # Runs as the user "app" of the image, never as root. Kubernetes only checks
+      # numbers, not names: 999 is the number of "app" in back/Dockerfile.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        # Blocks the calls to the Linux kernel that an application does not need
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: back
           image: "{{ .Values.image.registry }}/back:{{ required "image.tag is missing: give the version to deploy, for example --set image.tag=1.1.0" .Values.image.tag }}"
           ports:
             - name: http
               containerPort: 8080
+          securityContext:
+            # Removes every special right of Linux, and forbids getting any back
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            # Makes the disk read-only, so that nobody can add or change a program.
+            # Only the folder below (volumeMounts) can still be written.
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           # CPU and memory: share reserved and ceiling, set in values.yaml
           resources:
             requests:
@@ -68,3 +91,8 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 6
+      # Empty folder, deleted with the pod: Tomcat, the web server inside Spring
+      # Boot, needs /tmp to start
+      volumes:
+        - name: tmp
+          emptyDir: {}
