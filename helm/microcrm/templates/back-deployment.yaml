@@ -1,6 +1,7 @@
 # Docs:
 #   Deployment   https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
 #   Probes       https://kubernetes.io/docs/concepts/workloads/pods/probes/
+#   Resources    https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
 
 # Keeps the API (Spring Boot) running: starts its pod, replaces it if it dies.
 apiVersion: apps/v1
@@ -33,6 +34,13 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+          # CPU and memory: share reserved and ceiling, set in values.yaml
+          resources:
+            requests:
+              cpu: {{ .Values.back.resources.requests.cpu }}
+              memory: {{ .Values.back.resources.requests.memory }}
+            limits:
+              memory: {{ .Values.back.resources.limits.memory }}
           # Gives Spring Boot up to 2 minutes to start (24 tries x 5 s; about 7 s
           # measured on a laptop). The two probes below wait for this one.
           startupProbe:

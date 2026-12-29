@@ -1,5 +1,6 @@
 # Docs:
-#   Values   https://helm.sh/docs/chart_best_practices/values/
+#   Values      https://helm.sh/docs/chart_best_practices/values/
+#   Resources   https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
 
 # Values shared by every environment. What differs from one environment to the
 # other is in values-dev.yaml and values-staging.yaml.
@@ -10,3 +11,27 @@ image:
   # Version to deploy, the same for the front and the back. Empty on purpose:
   # the command that deploys gives it (--set image.tag=1.1.0).
   tag: ""
+
+# CPU and memory of each pod:
+# - requests: share reserved for the pod, whatever the others do
+# - limits: ceiling; a pod that goes over its memory limit is killed and restarted
+# No CPU limit on purpose: a pod may use the CPU nobody needs. Spring Boot takes
+# about 3 CPUs for a few seconds to start, a ceiling would only make it slower.
+# CPU unit: 1000m = one CPU.
+
+back:
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi  # about 450 MB measured at rest
+    limits:
+      # Java takes a quarter of this ceiling for its objects (192 MB)
+      memory: 768Mi
+
+front:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi  # about 80 MB measured at rest
+    limits:
+      memory: 256Mi
