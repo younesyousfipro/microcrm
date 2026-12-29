@@ -11,7 +11,7 @@
 # Usage:   scripts/smoke-test.sh
 #          API_URL=http://... FRONT_URL=http://... scripts/smoke-test.sh
 # By default it talks to the addresses of compose.yaml:
-#   API   http://localhost:8080
+#   API   http://localhost:8080/api
 #   front http://localhost:8081
 #
 # It leaves no trace: the organization it creates is deleted at the end.
@@ -27,7 +27,7 @@ set -euo pipefail
 # 1. Settings and small helpers
 # ---------------------------------------------------------------------------
 
-API_URL="${API_URL:-http://localhost:8080}"
+API_URL="${API_URL:-http://localhost:8080/api}"
 FRONT_URL="${FRONT_URL:-http://localhost:8081}"
 
 # How long to wait for the application to start, in seconds
@@ -74,7 +74,7 @@ request() {
 
 echo "Waiting for $API_URL and $FRONT_URL (up to ${WAIT_SECONDS}s)..."
 deadline=$((SECONDS + WAIT_SECONDS))
-until curl -sf -o /dev/null "$API_URL/" && curl -sf -o /dev/null "$FRONT_URL/"; do
+until curl -sf -o /dev/null "$API_URL" && curl -sf -o /dev/null "$FRONT_URL/"; do
   (( SECONDS < deadline )) || die "the application did not answer in ${WAIT_SECONDS}s"
   sleep 3
 done
