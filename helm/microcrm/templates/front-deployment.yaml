@@ -9,8 +9,8 @@ kind: Deployment
 metadata:
   name: front
 spec:
-  # The front keeps no data: any pod can answer, so it can run several copies
-  replicas: {{ .Values.front.replicas }}
+  # No number of copies here on purpose: the autoscaler (front-hpa.yaml) decides
+  # it, and a number written here would undo its choice at every deployment.
   # Update without interruption: starts the new pod first, and only stops the old
   # one when the new one is ready
   strategy:

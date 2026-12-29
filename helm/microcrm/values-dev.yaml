@@ -1,5 +1,6 @@
 # Values of the dev environment, added to values.yaml.
 
 front:
-  # Number of copies of the front: one is enough to try a change
-  replicas: 1
+  # Copies of the front: always one, enough to try a change
+  minReplicas: 1
+  maxReplicas: 1
