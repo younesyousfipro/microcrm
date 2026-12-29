@@ -1,0 +1,27 @@
+# Docs:
+#   Deployment   https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+
+# Keeps the API (Spring Boot) running: starts its pod, replaces it if it dies.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: back
+spec:
+  # Always one pod: the database lives in its memory, so two pods would answer
+  # with different data.
+  replicas: 1
+  # The pods this Deployment manages: those carrying this label
+  selector:
+    matchLabels:
+      app: back
+  template:
+    metadata:
+      labels:
+        app: back
+    spec:
+      containers:
+        - name: back
+          image: "{{ .Values.image.registry }}/back:{{ required "image.tag is missing: give the version to deploy, for example --set image.tag=1.1.0" .Values.image.tag }}"
+          ports:
+            - name: http
+              containerPort: 8080

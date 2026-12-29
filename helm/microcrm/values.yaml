@@ -1,0 +1,11 @@
+# Docs:
+#   Values   https://helm.sh/docs/chart_best_practices/values/
+
+# Values shared by every environment.
+
+image:
+  # Where the pipeline pushes the images. The registry is public: no password.
+  registry: registry.gitlab.com/younesyousfipro-group/orion/microcrm
+  # Version to deploy, the same for the front and the back. Empty on purpose:
+  # the command that deploys gives it (--set image.tag=1.1.0).
+  tag: ""
