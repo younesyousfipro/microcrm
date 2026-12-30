@@ -33,6 +33,7 @@ l'application et tout ce qui les contrôle et les livre.
 | `helm/microcrm/` | le chart Helm : décrit l'application pour Kubernetes, avec un fichier de valeurs par environnement |
 | `misc/local-gateway/` | configuration de la gateway locale utilisée par `compose.yaml` |
 | `scripts/run-tests.sh` | lance les tests du front ou du back, avec la couverture |
+| `scripts/deploy.sh` | déploie une version dans un environnement |
 | `scripts/smoke-test.sh` | vérifie qu'une application lancée répond : page du front, lecture et écriture par l'API |
 | `.gitlab-ci.yml` | le pipeline CI/CD |
 | `sonar-project.properties` | réglages de l'analyse SonarQube |
@@ -145,7 +146,8 @@ Chaque rôle de compose a son équivalent dans Kubernetes :
 
 Le pipeline est décrit dans [`.gitlab-ci.yml`](./.gitlab-ci.yml), découpé en chapitres
 commentés. Il répond à une question : **ce code peut-il être livré ?** Si oui, sur
-`main`, il le livre : une version, des images étiquetées, des notes de version.
+`main`, il le livre (une version, des images étiquetées, des notes de version), puis le
+déploie dans `dev`. Le passage en `staging` demande une approbation manuelle.
 
 ### 5.1 Quand il se lance
 
@@ -153,7 +155,7 @@ commentés. Il répond à une question : **ce code peut-il être livré ?** Si o
 |---|---|---|
 | push sur une branche sans merge request | de branche | tous les contrôles, sauf SonarQube (offre gratuite : `main` et merge requests seulement) |
 | push sur une branche avec une merge request ouverte | de merge request, un seul | tous les contrôles ; résultats affichés dans la merge request |
-| fusion dans `main` | de `main` | tous les contrôles, puis la release |
+| fusion dans `main` | de `main` | tous les contrôles, la release, le déploiement dans `dev` ; `staging` sur approbation |
 
 Un nouveau push annule le pipeline encore en cours sur la même branche : seul le dernier
 code compte.
@@ -163,6 +165,7 @@ code compte.
 Un build a besoin d'un moteur Docker root : il tourne sur une machine jetée après le job,
 jamais sur la VM qui porte les accès à l'infra (`docs/decisions.md`, « Runner GitLab »).
 **VM éteinte = jobs en attente** (*pending*) : la démarrer avant de pousser.
+**Cluster éteint = déploiement en échec** : le démarrer avant de fusionner.
 
 ### 5.2 Les étapes
 
@@ -180,9 +183,11 @@ flowchart LR
   sonar --> rel["release, sur main : version, notes, etiquettes"]
   trivy --> rel
   test --> rel
+  rel --> dev["deploy : dev, automatique"]
+  dev --> staging["deploy : staging, sur approbation"]
   classDef default fill:#111,stroke:#777,color:#eee
   classDef gate fill:#111,stroke:#e57373,color:#eee
-  class sonar,trivy gate
+  class sonar,trivy,staging gate
 ```
 
 | Stage | Job | Ce qu'il fait | Bloque si… |
@@ -199,6 +204,8 @@ flowchart LR
 | scan | `scan-image-front`, `scan-image-back` | cherche les failles connues dans l'image du registre (Trivy) | faille HIGH ou CRITICAL corrigeable, système en fin de vie |
 | release | `release` | sur `main` : calcule la version, pose le tag `vX.Y.Z`, crée la release GitLab | — |
 | release | `tag-images` | sur `main` : ajoute l'étiquette `X.Y.Z` aux images déjà scannées, sans les reconstruire | — |
+| deploy | `deploy-dev` | sur `main` : déploie la dernière version publiée dans `dev` | la nouvelle version ne répond pas (l'ancienne est remise) |
+| deploy | `deploy-staging` | sur `main`, après `deploy-dev` et un clic : déploie la même version dans `staging` | idem ; sans clic, le pipeline reste vert |
 
 **Build once** : l'image versionnée est exactement celle que Trivy a scannée (même
 digest). Ce que les Ops déploient est ce qui a été contrôlé.
@@ -222,12 +229,15 @@ digest). Ce que les Ops déploient est ce qui a été contrôlé.
 | branche protégée | *Settings → Repository → Branch rules* | `main` : fusion par les Maintainers, push direct par personne, force push interdit |
 | pipeline obligatoire | *Settings → Merge requests → Merge checks* | « Pipelines must succeed » coché, « Skipped pipelines are considered successful » décoché |
 | push par le jeton du job | *Settings → CI/CD → Job token permissions* | « Allow Git push requests to the repository » coché (tag de version) |
+| identité de déploiement | *Settings → CI/CD → Variables* | `AZURE_CLIENT_ID` et `AZURE_TENANT_ID`, *Protected* et *Masked* : l'identité Azure `microcrm-np-deploy-id` et son annuaire |
 | nettoyage du registre | *Settings → Packages and registries → Cleanup policies* | chaque semaine ; versions `X.Y.Z` gardées ; autres étiquettes supprimées après 30 jours, sauf les 10 dernières |
 | alerte d'échec | *Settings → Integrations → Pipeline status emails* | branche par défaut, « Notify only when pipeline status changes » |
 | avis de version | cloche du projet → *Custom* | « Release is created », à cocher par chaque membre |
 
 **Aucun secret n'est stocké** : SonarQube, le registre et la release utilisent des
-identifiants que GitLab crée pour chaque job et qui disparaissent avec lui.
+identifiants que GitLab crée pour chaque job et qui disparaissent avec lui. Pour déployer,
+GitLab signe un jeton qui atteste « projet `microcrm`, branche `main` » ; Azure le vérifie et
+prête au job une identité limitée aux deux namespaces de MicroCRM.
 
 ### 5.4 Lire les résultats
 
@@ -310,9 +320,15 @@ Jamais d'étiquette `latest` : une étiquette qui bouge ne dit plus ce qui tourn
 ### 6.3 Revenir en arrière
 
 Revenir en arrière, c'est **redéployer la version précédente** : ses images n'ont pas
-bougé et ne sont jamais effacées. Exemple : `1.1.0` pose problème, on relance les images
-`1.0.1`. Puis on corrige par un nouveau commit `fix:` qui produira `1.1.1` ; on ne supprime
-ni tag ni release.
+bougé et ne sont jamais effacées. Exemple : `1.3.0` pose problème dans `staging`, on remet
+la `1.2.0` :
+
+```shell
+scripts/deploy.sh staging 1.2.0 orion-np-aks
+```
+
+Puis on corrige par un nouveau commit `fix:` qui produira `1.3.1` ; on ne supprime ni tag ni
+release. Si une version ne démarre pas, il n'y a rien à faire : Helm remet l'ancienne seul.
 
 ### 6.4 Déploiement dans un environnement
 
@@ -336,6 +352,17 @@ namespaces du même cluster ; ce qui les distingue tient dans leur fichier de va
 | Un Pod est piraté ? | aucun droit système, application non modifiable |
 | `dev` appelle `staging` ? | refusé : un Pod n'accepte que son namespace et la gateway |
 
+**Par le pipeline** (le cas normal) : `dev` est mis à jour après chaque fusion dans `main`.
+Pour `staging`, cliquer sur `deploy-staging` dans le pipeline de `main`, une fois `dev` vérifié.
+*Operate → Environments* montre ce qui tourne où, et l'historique.
+
+Une fusion sans nouvelle version (`docs:`, `ci:`…) redéploie la version en place : Helm ne
+touche à aucun Pod.
+
+**À la main** (urgence, retour en arrière) : `scripts/deploy.sh ENVIRONNEMENT VERSION CLUSTER`,
+une fois connecté au cluster. L'accès (tunnel et compte Azure) est décrit dans le README de
+`platform-infra`, « Se connecter au cluster ».
+
 **Essayer le chart sur son poste** (prérequis : Docker, [Minikube](https://minikube.sigs.k8s.io/),
 Helm 4, `kubectl`) :
 
@@ -344,11 +371,11 @@ Helm 4, `kubectl`) :
 minikube start -p microcrm --kubernetes-version=v1.36.4 --cni=cilium --cpus=4 --memory=5g
 minikube addons enable metrics-server -p microcrm      # mesure le CPU, pour le nombre de copies
 
-# Deployer la 1.1.0 dans dev. Si elle ne demarre pas, Helm revient en arriere.
-helm --kube-context microcrm upgrade --install microcrm helm/microcrm \
-  -n microcrm-dev --create-namespace \
-  -f helm/microcrm/values-dev.yaml --set image.tag=1.1.0 \
-  --rollback-on-failure --timeout 2m
+# Le namespace (sur Azure, il est livre par l'equipe plateforme)
+kubectl --context microcrm create namespace microcrm-dev
+
+# Deployer la 1.2.0 dans dev, par la meme commande que le pipeline
+scripts/deploy.sh dev 1.2.0 microcrm
 
 # Ouvrir un acces a l'API et au front (chacun occupe un terminal)
 kubectl --context microcrm -n microcrm-dev port-forward svc/back 8080:80
@@ -361,14 +388,7 @@ API_URL=http://localhost:8080/api scripts/smoke-test.sh
 minikube delete -p microcrm
 ```
 
-La version (`image.tag`) est obligatoire : sans elle, Helm refuse de déployer. Le cluster est
-nommé dans chaque commande pour ne jamais viser celui d'Azure par erreur.
-
-**Revenir en arrière** : `helm --kube-context microcrm -n microcrm-dev rollback microcrm` remet la
-version déployée juste avant.
-
-À venir : le déploiement par le pipeline sur Azure, automatique dans `dev`, par un job
-manuel dans `staging`.
+Le cluster est nommé dans chaque commande pour ne jamais viser celui d'Azure par erreur.
 
 ## 7. Scripts
 
@@ -392,6 +412,25 @@ manuel dans `staging`.
 3. Rassemble les rapports dans `test-results/<app>/`, **même si des tests ont échoué** :
    c'est là qu'on a besoin de savoir lesquels.
 4. Calcule et affiche la couverture des lignes, puis rend le code de sortie des tests.
+
+Le script est vérifié par ShellCheck à chaque pipeline (job `lint-scripts`).
+
+### `scripts/deploy.sh`
+
+| | |
+|---|---|
+| **But** | déployer une version dans un environnement, par la même commande dans le pipeline et sur un poste |
+| **Usage** | `scripts/deploy.sh dev 1.2.0 orion-np-aks` |
+| **Paramètres** | tous obligatoires, dans cet ordre : l'environnement (`dev` ou `staging`), la version, le nom du cluster (`kubectl config get-contexts -o name`) |
+| **Prérequis** | Helm 4 ; être connecté au cluster ; le namespace `microcrm-<environnement>` existe |
+| **Sortie** | `MicroCRM 1.2.0 runs in dev` |
+| **Codes de sortie** | `0` la version tourne et répond ; `2` le script n'a pas pu tourner (paramètre faux, outil absent) ; autre : le déploiement a échoué, Helm a remis la version précédente |
+
+**Fonctionnement**
+1. Vérifie les paramètres. L'environnement choisit à la fois le namespace et le fichier de
+   valeurs : impossible d'envoyer les réglages de `dev` dans `staging`.
+2. Lance `helm upgrade`, qui installe ou met à jour, puis attend jusqu'à 5 minutes que les
+   nouveaux Pods répondent. Sinon, il remet la version précédente.
 
 Le script est vérifié par ShellCheck à chaque pipeline (job `lint-scripts`).
 
@@ -423,7 +462,6 @@ Le script est vérifié par ShellCheck à chaque pipeline (job `lint-scripts`).
 | notification des résultats | fonction native de GitLab (section 5.3) : aucun code ni secret à maintenir |
 | versions et étiquettes d'images | semantic-release et `crane`, dans le pipeline (section 6.1) |
 | sauvegarde | rien à sauvegarder aujourd'hui : la base HyperSQL est en mémoire, effacée à chaque redémarrage. Le script viendra avec les premières données persistantes |
-| déploiement | Helm (section 6.4) ; lancé à la main aujourd'hui, bientôt par le pipeline |
 
 ## 8. Contribuer
 
