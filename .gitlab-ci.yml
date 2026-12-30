@@ -1,5 +1,5 @@
 # MicroCRM pipeline: check the code, produce the images, deploy them on the
-# AKS cluster.
+# AKS cluster, test the application once it is online.
 #
 # Every job only waits for what it really needs, so one run shows every
 # problem at once instead of stopping at the first one. The stages below are
@@ -42,7 +42,8 @@ stages:
   - build    # one image per application, pushed to the GitLab registry
   - scan     # SonarQube quality gate, Trivy image scan
   - release  # version, tag, changelog (main only)
-  - deploy   # dev, then staging by hand (main only)
+  - dev      # deploy to dev, then test it (main only)
+  - staging  # same thing in staging, after a click (main only)
 
 
 # ---------------------------------------------------------------------------
@@ -463,7 +464,6 @@ tag-images:
 # AZURE_CLIENT_ID (which identity) and AZURE_TENANT_ID (in which directory) are
 # protected project variables: identifiers not secrets.
 .deploy:
-  stage: deploy
   image: mcr.microsoft.com/azure-cli:2.94.1
   id_tokens:
     AZURE_OIDC_TOKEN:
@@ -501,19 +501,80 @@ tag-images:
 # dev: automatic, once the images carry their version number
 deploy-dev:
   extends: .deploy
+  stage: dev
   needs: [release, tag-images]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   environment: dev      # GitLab keeps the history: who deployed what and when
   resource_group: dev   # never two deployments to dev at the same time
 
-# staging: only if dev succeeded and after manual approval
+# staging: only if the smoke test of dev passed and after manual approval
 deploy-staging:
   extends: .deploy
-  needs: [release, deploy-dev]
+  stage: staging
+  needs: [release, smoke-dev]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       when: manual
       allow_failure: true
   environment: staging
   resource_group: staging
+
+
+# ---------------------------------------------------------------------------
+# 11. Tests after deployment (main only)
+# ---------------------------------------------------------------------------
+# The pods can be healthy while the application is not reachable, for example
+# when the gateway sends /api to the wrong place. So these jobs call the
+# application at its public address, like a visitor:
+# - smoke test, on dev then on staging: does it work? A failure on dev blocks
+#   the deployment to staging.
+# - ZAP, on dev: which weaknesses can be seen from outside? It only reports.
+#
+# The gateway must be started first, or the jobs fail.
+
+# Common part of the two smoke tests: the same script as on a laptop
+.smoke:
+  image: buildpack-deps:trixie-curl   # Debian with curl
+  script:
+    - FRONT_URL="$APP_URL" API_URL="$APP_URL/api" scripts/smoke-test.sh
+
+smoke-dev:
+  extends: .smoke
+  stage: dev
+  needs: [deploy-dev]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    APP_URL: https://orion-np.francecentral.cloudapp.azure.com:8443
+
+smoke-staging:
+  extends: .smoke
+  stage: staging
+  needs: [deploy-staging]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    APP_URL: https://orion-np.francecentral.cloudapp.azure.com
+
+# ZAP, a web security scanner (DAST), visits the front and the API and reads
+# every answer. The baseline scan only looks, it never attacks.
+zap-dev:
+  stage: dev
+  needs: [smoke-dev]
+  image: ghcr.io/zaproxy/zaproxy:2.17.1
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    # The address of the API, because no link of the page leads to it. ZAP
+    # then starts again from the root of the site, so it sees the front too.
+    TARGET_URL: https://orion-np.francecentral.cloudapp.azure.com:8443/api/organizations
+  script:
+    # ZAP only writes its report in this folder
+    - mkdir -p /zap/wrk
+    # -I: a warning does not fail the job, but a scan that cannot run does
+    - zap-baseline.py -t "$TARGET_URL" -I -r zap-report.html
+    - cp /zap/wrk/zap-report.html "$CI_PROJECT_DIR/"
+  artifacts:
+    paths:
+      - zap-report.html
