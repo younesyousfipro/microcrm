@@ -34,6 +34,9 @@ back:
       memory: 768Mi
 
 front:
+  # Thumbprint of our Let's Encrypt account. Empty here: only staging gets the calls of
+  # Let's Encrypt, which always come through port 80 of the gateway.
+  acmeThumbprint: ""
   resources:
     requests:
       cpu: 100m
