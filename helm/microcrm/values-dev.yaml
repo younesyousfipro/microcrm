@@ -1,6 +1,13 @@
 # Values of the dev environment, added to values.yaml.
 
+# Private addresses of this environment, in the subnet of the cluster (10.10.0.0/24).
+# The gateway points to them: changing one here means changing it there too
+# (platform-infra/platform/appgw.tf).
+back:
+  privateIp: 10.10.0.201
+
 front:
+  privateIp: 10.10.0.200
   # Copies of the front: always one, enough to try a change
   minReplicas: 1
   maxReplicas: 1

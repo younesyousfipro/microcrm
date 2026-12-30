@@ -341,6 +341,12 @@ namespaces du même cluster ; ce qui les distingue tient dans leur fichier de va
 | Fichier | `values-dev.yaml` | `values-staging.yaml` |
 | Copies du front | 1 | 2 à 4, selon la charge |
 | Copies du back | 1 | 1 : ses données sont dans sa mémoire |
+| Adresse privée du front | `10.10.0.200` | `10.10.0.210` |
+| Adresse privée du back | `10.10.0.201` | `10.10.0.211` |
+
+La gateway Azure est hors du cluster : elle joint le front et le back par ces adresses fixes,
+attribuées par Azure. En changer une oblige à la changer aussi dans `platform-infra`
+(`platform/appgw.tf`).
 
 **Ce que le chart garantit**
 
@@ -387,6 +393,9 @@ API_URL=http://localhost:8080/api scripts/smoke-test.sh
 # Tout supprimer
 minikube delete -p microcrm
 ```
+
+Sur Minikube, `kubectl get svc` affiche `<pending>` à la place de l'adresse privée : c'est Azure
+qui la donne. Les commandes ci-dessus passent par `port-forward` et n'en ont pas besoin.
 
 Le cluster est nommé dans chaque commande pour ne jamais viser celui d'Azure par erreur.
 

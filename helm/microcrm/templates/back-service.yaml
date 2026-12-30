@@ -1,13 +1,25 @@
 # Docs:
-#   Service   https://kubernetes.io/docs/concepts/services-networking/service/
+#   Service                  https://kubernetes.io/docs/concepts/services-networking/service/
+#   Internal load balancer   https://learn.microsoft.com/azure/aks/internal-lb
 
 # Stable address of the API: pods come and go, "back" stays.
 apiVersion: v1
 kind: Service
 metadata:
   name: back
+  annotations:
+    # Asks Azure for a private address, never a public one
+    service.beta.kubernetes.io/azure-load-balancer-internal: "true"
+    # The address to use, always the same because the gateway points to it
+    service.beta.kubernetes.io/azure-load-balancer-ipv4: {{ .Values.back.privateIp }}
 spec:
-  # Sends the traffic to the pods carrying this label
+  # Gives the back an address in the Azure network, so that the gateway, which is
+  # outside the cluster, can call it
+  type: LoadBalancer
+  # Lets the pod see that the call comes from the gateway, the only outside caller
+  # that network-policy.yaml accepts. By default, it would see the address of the node.
+  externalTrafficPolicy: Local
+  # Sends the calls to the pods labelled "app: back"
   selector:
     app: back
   ports:
