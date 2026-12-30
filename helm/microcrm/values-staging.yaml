@@ -1,6 +1,13 @@
 # Values of the staging environment, added to values.yaml.
 
+# Private addresses of this environment, in the subnet of the cluster (10.10.0.0/24).
+# The gateway points to them: changing one here means changing it there too
+# (platform-infra/platform/appgw.tf).
+back:
+  privateIp: 10.10.0.211
+
 front:
+  privateIp: 10.10.0.210
   # Copies of the front: at least two, so that losing one does not stop the
   # application; up to four when many people use it
   minReplicas: 2

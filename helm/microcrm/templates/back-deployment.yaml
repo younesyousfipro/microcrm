@@ -1,6 +1,7 @@
 # Docs:
 #   Deployment   https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
 #   Probes       https://kubernetes.io/docs/concepts/workloads/pods/probes/
+#   preStop      https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/
 #   Resources    https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
 #   Security     https://kubernetes.io/docs/concepts/security/pod-security-standards/
 
@@ -57,6 +58,12 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+          # Waits 5 seconds before stopping, while the pod is removed from the Service:
+          # a request sent at that moment still gets its answer
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           # CPU and memory: share reserved and ceiling, set in values.yaml
           resources:
             requests:
