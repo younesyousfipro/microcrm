@@ -165,7 +165,7 @@ code compte.
 Un build a besoin d'un moteur Docker root : il tourne sur une machine jetée après le job,
 jamais sur la VM qui porte les accès à l'infra (`docs/decisions.md`, « Runner GitLab »).
 **VM éteinte = jobs en attente** (*pending*) : la démarrer avant de pousser.
-**Cluster éteint = déploiement en échec** : le démarrer avant de fusionner.
+**Cluster ou gateway éteints = déploiement ou tests en échec** : les démarrer avant de fusionner.
 
 ### 5.2 Les étapes
 
@@ -183,8 +183,8 @@ flowchart LR
   sonar --> rel["release, sur main : version, notes, etiquettes"]
   trivy --> rel
   test --> rel
-  rel --> dev["deploy : dev, automatique"]
-  dev --> staging["deploy : staging, sur approbation"]
+  rel --> dev["dev : deploiement automatique, smoke test, ZAP"]
+  dev --> staging["staging : deploiement sur approbation, smoke test"]
   classDef default fill:#111,stroke:#777,color:#eee
   classDef gate fill:#111,stroke:#e57373,color:#eee
   class sonar,trivy,staging gate
@@ -204,8 +204,11 @@ flowchart LR
 | scan | `scan-image-front`, `scan-image-back` | cherche les failles connues dans l'image du registre (Trivy) | faille HIGH ou CRITICAL corrigeable, système en fin de vie |
 | release | `release` | sur `main` : calcule la version, pose le tag `vX.Y.Z`, crée la release GitLab | — |
 | release | `tag-images` | sur `main` : ajoute l'étiquette `X.Y.Z` aux images déjà scannées, sans les reconstruire | — |
-| deploy | `deploy-dev` | sur `main` : déploie la dernière version publiée dans `dev` | la nouvelle version ne répond pas (l'ancienne est remise) |
-| deploy | `deploy-staging` | sur `main`, après `deploy-dev` et un clic : déploie la même version dans `staging` | idem ; sans clic, le pipeline reste vert |
+| dev | `deploy-dev` | sur `main` : déploie la dernière version publiée dans `dev` | la nouvelle version ne répond pas (l'ancienne est remise) |
+| dev | `smoke-dev` | appelle `dev` par son adresse publique : page du front, lecture et écriture par l'API | une seule vérification échoue ; `staging` ne peut plus être approuvé |
+| dev | `zap-dev` | test dynamique de sécurité (ZAP, scan *baseline*) : parcourt `dev` sans l'attaquer, rapport `zap-report.html` en artefact | le scan ne peut pas tourner ; ses alertes ne bloquent pas |
+| staging | `deploy-staging` | sur `main`, après `smoke-dev` et un clic : déploie la même version dans `staging` | la nouvelle version ne répond pas ; sans clic, le pipeline reste vert |
+| staging | `smoke-staging` | le même smoke test, sur l'adresse de `staging` | une seule vérification échoue |
 
 **Build once** : l'image versionnée est exactement celle que Trivy a scannée (même
 digest). Ce que les Ops déploient est ce qui a été contrôlé.
@@ -363,7 +366,8 @@ compte Let's Encrypt : il est public, et ne change que si on change de compte.
 | `dev` appelle `staging` ? | refusé : un Pod n'accepte que son namespace et la gateway |
 
 **Par le pipeline** (le cas normal) : `dev` est mis à jour après chaque fusion dans `main`.
-Pour `staging`, cliquer sur `deploy-staging` dans le pipeline de `main`, une fois `dev` vérifié.
+Pour `staging`, cliquer sur `deploy-staging` dans le pipeline de `main`, une fois `smoke-dev` vert.
+Un smoke test rouge ne remet pas l'ancienne version : revenir en arrière à la main (section 6.3).
 *Operate → Environments* montre ce qui tourne où, et l'historique.
 
 Une fusion sans nouvelle version (`docs:`, `ci:`…) redéploie la version en place : Helm ne
