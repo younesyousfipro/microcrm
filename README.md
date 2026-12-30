@@ -348,6 +348,10 @@ La gateway Azure est hors du cluster : elle joint le front et le back par ces ad
 attribuées par Azure. En changer une oblige à la changer aussi dans `platform-infra`
 (`platform/appgw.tf`).
 
+Le front de `staging` répond aussi à Let's Encrypt, qui vérifie que l'adresse est à nous avant
+de donner le certificat HTTPS (`front/Caddyfile`). Le réglage `acmeThumbprint` identifie notre
+compte Let's Encrypt : il est public, et ne change que si on change de compte.
+
 **Ce que le chart garantit**
 
 | Question | Réponse |

@@ -8,6 +8,9 @@ back:
 
 front:
   privateIp: 10.10.0.210
+  # Thumbprint of our Let's Encrypt account: public, it changes only with the account.
+  # To show it again: acme.sh --register-account --server letsencrypt
+  acmeThumbprint: XnSlyZEq_P5SpCfujcGPbfDYzsrPwfhBU7BOadooUH8
   # Copies of the front: at least two, so that losing one does not stop the
   # application; up to four when many people use it
   minReplicas: 2
