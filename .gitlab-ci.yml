@@ -1,4 +1,5 @@
-# MicroCRM pipeline, phase 1: check the code and produce the images.
+# MicroCRM pipeline: check the code, produce the images, deploy them on the
+# AKS cluster.
 #
 # Every job only waits for what it really needs, so one run shows every
 # problem at once instead of stopping at the first one. The stages below are
@@ -12,6 +13,7 @@
 # - a branch without a merge request is pushed -> checks, no SonarQube
 # - a branch with a merge request is pushed -> checks + SonarQube on the MR
 # - code is merged into main -> checks + SonarQube + release (version, tag)
+#   + deployment to dev, then to staging when a person clicks
 
 workflow:
   rules:
@@ -40,6 +42,7 @@ stages:
   - build    # one image per application, pushed to the GitLab registry
   - scan     # SonarQube quality gate, Trivy image scan
   - release  # version, tag, changelog (main only)
+  - deploy   # dev, then staging by hand (main only)
 
 
 # ---------------------------------------------------------------------------
@@ -403,8 +406,13 @@ release:
       conventional-changelog-conventionalcommits@9.3.1
   script:
     - semantic-release
-  # VERSION=X.Y.Z, written by semantic-release only when it made a release,
-  # and handed to tag-images as a variable
+    # The latest version published, made now or earlier: the one to deploy.
+    # git describe finds the last tag (v1.3.0), sed removes its "v".
+    - echo "LATEST_VERSION=$(git describe --tags --abbrev=0 | sed 's/^v//')" >> release.env
+  # Handed to the next jobs as variables:
+  # - VERSION, written by semantic-release only when it made a release, for
+  #   tag-images
+  # - LATEST_VERSION, always there, for the deployments
   artifacts:
     reports:
       dotenv: release.env
@@ -433,3 +441,79 @@ tag-images:
     - echo "$CI_REGISTRY_PASSWORD" | crane auth login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
     - crane tag "$CI_REGISTRY_IMAGE/front:$CI_COMMIT_SHORT_SHA" "$VERSION"
     - crane tag "$CI_REGISTRY_IMAGE/back:$CI_COMMIT_SHORT_SHA" "$VERSION"
+
+
+# ---------------------------------------------------------------------------
+# 10. Deployment (main only)
+# ---------------------------------------------------------------------------
+# Deploys the latest version published on the AKS cluster: 
+# - dev after each merge
+# - staging after manual approval
+# Versions are shared across environments, but the settings change (helm/microcrm/values-<environment>.yaml).
+# A merge that makes no new version (docs, ci...) sends the same version again:
+# Helm sees that nothing changed and leaves the pods alone.
+#
+# The cluster must be started first (az aks start), or the job fails.
+
+# Common part of the two jobs: install the tools, log in, deploy.
+#
+# No password anywhere: GitLab signs a token for this job ("microcrm, main"),
+# Azure checks it and lets the job act as microcrm-np-deploy-id. This identity
+# may only deploy in the two MicroCRM namespaces, and only from main.
+# AZURE_CLIENT_ID (which identity) and AZURE_TENANT_ID (in which directory) are
+# protected project variables: identifiers not secrets.
+.deploy:
+  stage: deploy
+  image: mcr.microsoft.com/azure-cli:2.94.1
+  id_tokens:
+    AZURE_OIDC_TOKEN:
+      aud: api://AzureADTokenExchange   # the token is meant for Azure only
+  variables:
+    CLUSTER: orion-np-aks
+    HELM_VERSION: v4.3.1
+    HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+    KUBELOGIN_VERSION: v0.2.23
+    KUBELOGIN_SHA256: d4c6f4f6aef1bbbc187c4ce818946e8b2f0624cdf58b80f7e0beaceeb51c6c9e
+  # Never cancelled by a newer push: Helm must be able to finish, or to put the
+  # previous version back
+  interruptible: false
+  # Adds two tools to the Azure image: Helm and kubelogin, which gives Helm an
+  # Azure token to enter the cluster. sha256sum compares each file with its
+  # known fingerprint: a modified file stops the job.
+  before_script:
+    - tdnf install -y -q tar unzip
+    - curl -sSfL -o /tmp/helm.tar.gz "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
+    - echo "$HELM_SHA256  /tmp/helm.tar.gz" | sha256sum -c
+    - tar -xzf /tmp/helm.tar.gz -C /usr/local/bin --strip-components=1 linux-amd64/helm
+    - curl -sSfL -o /tmp/kubelogin.zip "https://github.com/Azure/kubelogin/releases/download/$KUBELOGIN_VERSION/kubelogin-linux-amd64.zip"
+    - echo "$KUBELOGIN_SHA256  /tmp/kubelogin.zip" | sha256sum -c
+    - unzip -q -j /tmp/kubelogin.zip bin/linux_amd64/kubelogin -d /usr/local/bin
+  script:
+    # Prove who the pipeline is to Azure with the token signed by GitLab
+    - az login --service-principal --username "$AZURE_CLIENT_ID" --tenant "$AZURE_TENANT_ID"
+      --federated-token "$AZURE_OIDC_TOKEN" --output none
+    # Get the address of the cluster then tell Helm to enter with this login
+    - az aks get-credentials --resource-group orion-np-aks-rg --name "$CLUSTER"
+    - kubelogin convert-kubeconfig --login azurecli
+    # Same command as on a laptop
+    - scripts/deploy.sh "$CI_ENVIRONMENT_NAME" "$LATEST_VERSION" "$CLUSTER"
+
+# dev: automatic, once the images carry their version number
+deploy-dev:
+  extends: .deploy
+  needs: [release, tag-images]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  environment: dev      # GitLab keeps the history: who deployed what and when
+  resource_group: dev   # never two deployments to dev at the same time
+
+# staging: only if dev succeeded and after manual approval
+deploy-staging:
+  extends: .deploy
+  needs: [release, deploy-dev]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+  environment: staging
+  resource_group: staging
