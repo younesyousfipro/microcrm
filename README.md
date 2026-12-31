@@ -104,7 +104,7 @@ Si Chrome n'est pas trouvé : `CHROME_BIN=/chemin/vers/chrome scripts/run-tests.
 | Partie | Outil | Tests | Ce qu'ils vérifient |
 |---|---|---|---|
 | front | Karma + Jasmine | 8 | chaque composant et service se crée ; le titre s'affiche |
-| back | JUnit + Spring Boot Test | 2 | l'application démarre ; une personne s'enregistre en base |
+| back | JUnit + Spring Boot Test | 4 | l'application démarre ; une personne s'enregistre en base ; les données d'exemple ne sont chargées que si la base est vide |
 
 ## 4. Images Docker
 
