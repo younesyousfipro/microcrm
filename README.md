@@ -35,6 +35,7 @@ l'application et tout ce qui les contrôle et les livre.
 | `scripts/run-tests.sh` | lance les tests du front ou du back, avec la couverture |
 | `scripts/deploy.sh` | déploie une version dans un environnement |
 | `scripts/smoke-test.sh` | vérifie qu'une application lancée répond : page du front, lecture et écriture par l'API |
+| `scripts/load-test.js` | test de charge : imite 50 visiteurs en même temps, lancé à la main |
 | `.gitlab-ci.yml` | le pipeline CI/CD |
 | `sonar-project.properties` | réglages de l'analyse SonarQube |
 | `.releaserc.json` | réglages de semantic-release (calcul des versions) |
@@ -471,6 +472,17 @@ Le script est vérifié par ShellCheck à chaque pipeline (job `lint-scripts`).
    disparu. **Le script ne laisse aucune trace.**
 
 Le script est vérifié par ShellCheck à chaque pipeline (job `lint-scripts`).
+
+### `scripts/load-test.js`
+
+| | |
+|---|---|
+| **But** | savoir si l'application reste rapide quand beaucoup de personnes l'utilisent, et voir Kubernetes ajouter des copies du front |
+| **Usage** | `docker run --rm -i grafana/k6:2.4.0 run -e BASE_URL=https://orion-np.francecentral.cloudapp.azure.com - < scripts/load-test.js` ; essai court : ajouter `--vus 5 --duration 30s` après `run` |
+| **Paramètre** | `BASE_URL`, obligatoire : l'adresse de l'environnement qui reçoit la charge, sans `/` à la fin |
+| **Prérequis** | Docker |
+| **Sortie** | à l'écran : nombre de requêtes, échecs, temps de réponse ; `0` si les seuils écrits dans le script sont respectés, `99` sinon |
+| **Trace** | aucune donnée modifiée, le script ne fait que lire ; ses requêtes restent 30 jours dans les logs, sous le nom `Grafana k6` |
 
 ### Pas d'autre script, et pourquoi
 
