@@ -4,6 +4,7 @@
 #   preStop      https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/
 #   Resources    https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
 #   Security     https://kubernetes.io/docs/concepts/security/pod-security-standards/
+#   JSON logs    https://docs.spring.io/spring-boot/reference/features/logging.html#features.logging.structured
 
 # Keeps the API (Spring Boot) running: starts its pod, replaces it if it dies.
 apiVersion: apps/v1
@@ -47,6 +48,11 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+          # Writes the messages of Spring Boot in JSON (ecs is the format of Elastic). A Java
+          # error takes about 40 lines of text: in JSON, it reaches Kibana as a single log.
+          env:
+            - name: LOGGING_STRUCTURED_FORMAT_CONSOLE
+              value: ecs
           securityContext:
             # Removes every special right of Linux, and forbids getting any back
             allowPrivilegeEscalation: false

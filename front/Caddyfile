@@ -1,4 +1,5 @@
 # Docs:
+#   log           https://caddyserver.com/docs/caddyfile/directives/log
 #   handle        https://caddyserver.com/docs/caddyfile/directives/handle
 #   path_regexp   https://caddyserver.com/docs/caddyfile/matchers#path-regexp
 #   respond       https://caddyserver.com/docs/caddyfile/directives/respond
@@ -9,27 +10,36 @@
 # ":8080" = plain HTTP on port 8080. With a port and no host name, Caddy
 # does not switch to HTTPS on its own: encryption belongs to the entry point
 # of the platform (the gateway), with a real certificate.
+
 :8080 {
 	root * /srv
 	encode gzip
 
-	# Let's Encrypt:
-	# Proves to Let's Encrypt, the authority that signs our HTTPS certificate, that this
-	# address is ours. It calls this path with a code and expects two things back:
+	# Access log: one JSON line per request, on the output of the
+	# container, where Kubernetes collects it. Caddy hides the cookies and
+	# the login headers by itself.
+
+	log
+
+	# Let's Encrypt: proves to this authority, which signs our HTTPS
+	# certificate, that this address is ours. It calls this path with a code
+	# and expects two things back:
 	# - the same code
 	# - the ID of our account (ACME_THUMBPRINT, set in the Helm chart)
-	# The call always starts in plain HTTP, on port 80 of the gateway: the first time, there is
-	# no certificate yet to encrypt it. This is safe because nothing in it is secret: the
-	# private key of the certificate is never sent.
+	# The call always starts in plain HTTP, on port 80 of the gateway: the
+	# first time, there is no certificate yet to encrypt it. This is safe
+	# because nothing in it is secret: the private key of the certificate is
+	# never sent.
 
 	@acme path_regexp acme ^/\.well-known/acme-challenge/([A-Za-z0-9_-]+)$
 	handle @acme {
 		respond "{re.acme.1}.{$ACME_THUMBPRINT}"
 	}
 
-	# Everything else: the pages
+	# Everything else: the pages. Angular handles its own pages, so any
+	# unknown path gets index.html.
+
 	handle {
-		# Angular handles its own pages: any unknown path gets index.html
 		try_files {path} /index.html
 		file_server
 	}
