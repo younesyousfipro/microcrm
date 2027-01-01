@@ -484,6 +484,30 @@ Le script est vérifié par ShellCheck à chaque pipeline (job `lint-scripts`).
 | **Sortie** | à l'écran : nombre de requêtes, échecs, temps de réponse ; `0` si les seuils écrits dans le script sont respectés, `99` sinon |
 | **Trace** | aucune donnée modifiée, le script ne fait que lire ; ses requêtes restent 30 jours dans les logs, sous le nom `Grafana k6` |
 
+### `scripts/dora.py`
+
+| | |
+|---|---|
+| **But** | mesurer la livraison avec les quatre métriques DORA : livre-t-on vite, et sans casser l'application ? |
+| **Usage** | `scripts/dora.py` affiche les métriques ; `scripts/dora.py --kibana` écrit les requêtes à coller dans Kibana |
+| **Prérequis** | Python 3.9 ou plus récent ; aucun jeton, le script lit les pipelines publics de GitLab |
+| **Trace** | aucune : il ne fait que lire |
+
+**Ce qui est compté**, sur `staging` :
+
+| Métrique | Calcul |
+|---|---|
+| Deployment frequency | nouvelles versions par jour, depuis la première. Redéployer la même version ne compte pas |
+| Lead time | du merge de la version à la fin de son déploiement, approbation comprise (médiane) |
+| Change failure rate | part des versions dont le `smoke-staging` est rouge |
+| Time to restore (MTTR) | du `smoke-staging` rouge au suivant qui passe au vert (médiane) |
+
+**Mettre Kibana à jour** : `scripts/dora.py --kibana | pbcopy`, coller dans *Dev Tools*, puis lancer les trois requêtes
+**une par une**, dans l'ordre (`DELETE`, `PUT`, `POST`). Les données sont remplacées, jamais ajoutées en double. Le dashboard *MicroCRM - Delivery (DORA)* vient de `platform-infra`.
+
+**Limites** : une panne qui ne suit pas un déploiement n'est pas vue, ni un retour arrière lancé à la main hors du pipeline. Sans jeton,
+GitLab limite le nombre de requêtes par adresse IP : après plusieurs lancements rapprochés, le script demande d'attendre.
+
 ### Pas d'autre script, et pourquoi
 
 | Besoin | Réponse |
@@ -500,6 +524,9 @@ Le script est vérifié par ShellCheck à chaque pipeline (job `lint-scripts`).
    `feat` `fix` `build` `docs` `ci` `test` `chore` `refactor` ; scope `front` ou `back` si
    utile. Le message décide de la version (section 6.1) : un `fix:` mal nommé `chore:` ne
    sera jamais livré.
+   **Un changement du chart Helm qui modifie ce qui tourne** (mémoire, copies, routes) se
+   commite en `feat:` ou `fix:`. Le déploiement prend l'image de la dernière version, mais le
+   chart de `main` : en `chore:`, le changement partirait sans nouveau numéro de version.
 3. **Vérifier en local** ce qui peut l'être (section 5.5), puis pousser avec
    `git push -o ci.skip` : ouvrir la merge request lance le pipeline, inutile d'en payer un
    second. Seulement **avant** de l'ouvrir : ensuite, un dernier commit sans pipeline la
